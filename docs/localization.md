@@ -88,7 +88,7 @@ spacing, alignment, close controls and help positioning follow the document dire
 
 `tests/test_browser_workflows.py` additionally launches real headless Chromium against a temporary
 synthetic Flask runtime. It is included in normal pytest and `make qa`, not an optional manual
-gate. Development setup requires Node.js 20 or newer, `npm ci` and `npm run browser-install`
+gate. Development setup requires Node.js 20.x or 22 and newer, `npm ci` and `npm run browser-install`
 (both included in `make install-dev`). Playwright and Chromium are development-only dependencies; neither is needed
 to run ForeView. All PDFs, CSVs and household records in this test are synthetic and disposable.
 

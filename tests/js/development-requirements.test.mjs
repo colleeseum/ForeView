@@ -4,24 +4,16 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
+import semver from 'semver';
 
-test('declared Node minimum covers the locked browser acceptance dependency', () => {
+test('every declared Node version is accepted by the locked development dependencies', () => {
   const manifest = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
   const lock = JSON.parse(readFileSync(new URL('../../package-lock.json', import.meta.url), 'utf8'));
-  const minimum = (requirement) => {
-    const match = /^>=(\d+)(?:\.(\d+))?(?:\.(\d+))?$/.exec(requirement);
-    assert(match, `Expected an explicit minimum version: ${requirement}`);
-    return match.slice(1).map((part) => Number(part || 0));
-  };
-  const meetsMinimum = (declared, required) => {
-    const actual = minimum(declared);
-    const needed = minimum(required);
-    const difference = actual.findIndex((part, index) => part !== needed[index]);
-    return difference === -1 || actual[difference] > needed[difference];
-  };
-  assert.equal(meetsMinimum('>=20', '>=20.1'), false);
-  assert.equal(meetsMinimum('>=22', '>=20.1.1'), true);
-  assert.equal(meetsMinimum('>=20.1', '>=20.1.1'), false);
-  assert.equal(lock.packages[''].engines.node, manifest.engines.node);
-  assert(meetsMinimum(manifest.engines.node, lock.packages['node_modules/@playwright/test'].engines.node));
+  const declared = manifest.engines.node;
+  assert.equal(lock.packages[''].engines.node, declared);
+  for (const [location, dependency] of Object.entries(lock.packages)) {
+    const required = dependency.engines?.node;
+    if (!location || !required) continue;
+    assert(semver.subset(declared, required), `${location} requires Node ${required}, project declares ${declared}`);
+  }
 });

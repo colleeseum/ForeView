@@ -288,8 +288,15 @@ analysis compares their digits. The parser is outside automatic PDF detection.
 certificate identity, closing amounts and ordered activity for the GIC and its
 savings account. Both sources share one parser with the direct import adapter.
 The evidence retains printed cents including an explicit zero, while the legacy
-adapter supplies the existing dollar fields. Destination-account resolution and
-ordered ownership and snapshot effects are separate from this evidence.
+adapter supplies the existing dollar fields. The GIC history account planner
+reads committed batch matches, destination accounts, and the parent ownership
+needed for new children in one read-only SQLite transaction. New child references
+point to the first file that proposes them. Existing children retain their owners.
+An ownership copy preserves the stored share and person ID values, including
+an empty owner set. The direct importer shares the parent validation and child
+terms, and writes the child and owner copy in the same transaction as the batch,
+activity and snapshots. Ordered ledger and snapshot proposals remain separate
+from the account plan.
 
 The detailed provider contract and extension procedure are maintained in
 `institutions/README.md`.

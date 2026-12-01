@@ -27,3 +27,7 @@ class Account:
     redeemable: bool
     external_provider: str | None
     external_account_id: str | None
+
+    @property
+    def linked_gic_parent_id(self) -> int | None:
+        return self.parent_account_id if self.asset_kind == "gic" else None

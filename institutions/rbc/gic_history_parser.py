@@ -126,12 +126,12 @@ def parse_gic_transaction_history(
         "closing_value": _dollars(evidence.closing_value_cents),
         "statement_date": evidence.statement_date,
         "savings_closing": _dollars(evidence.savings_closing_cents),
-        "rows": [_legacy_row(row) for row in evidence.gic_rows],
-        "savings_rows": [_legacy_row(row) for row in evidence.savings_rows],
+        "rows": [legacy_activity_row(row) for row in evidence.gic_rows],
+        "savings_rows": [legacy_activity_row(row) for row in evidence.savings_rows],
     }
 
 
-def _legacy_row(row: ParsedTransaction) -> dict[str, object]:
+def legacy_activity_row(row: ParsedTransaction) -> dict[str, object]:
     return {
         "date": row.transaction_date,
         "amount": _dollars(row.amount_cents),

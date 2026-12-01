@@ -41,8 +41,12 @@ anchor and reconciliation checkpoints seen by later files. The analysis includes
 the original-account refresh and selected-account rebuild for stored repeats.
 IMP-01K (#176) shares RBC TFSA and RESP GIC history parsing between direct import
 and immutable preview evidence, including exact cents and distinct GIC and savings
-activity. Ordered GIC account and ownership effects, other provider PDF effects,
-signed confirmation and browser delivery remain subsequent work.
+activity. IMP-01L (#178) proposes ordered GIC history destinations for a selected
+existing account. It retains stored batch provenance, reuses proposed children,
+and fingerprints the account facts and parent owner shares behind new children.
+Direct GIC imports serialize child lookup and commit the child, ownership, and
+statement effects together. Ordered GIC activity and snapshot proposals, other
+provider effects, signed confirmation and browser delivery remain subsequent work.
 
 Import matching now bounds lazy duplicate queries to the account ledger's starting
 transaction ID. This prevents mixed printed-balance/missing-balance rows in one

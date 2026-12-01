@@ -8,6 +8,7 @@ from __future__ import annotations
 import sqlite3
 
 from ingestion.pdf_document import open_pdf, pdf_page_texts
+from institutions.rbc.gic_history_parser import RbcGicHistoryParser
 from institutions.rbc.parser import (
     is_gic_transaction_history_pdf as is_rbc_gic_transaction_history_pdf,
 )
@@ -77,8 +78,7 @@ def import_rbc_gic_transaction_history_pdf(
 ) -> dict[str, int | float | str]:
     return RbcGicHistoryImportService(
         connection,
-        parser=parse_rbc_gic_transaction_history,
-        pdf_opener=open_pdf,
+        parser=RbcGicHistoryParser().parse,
         allow_reconciled=allow_reconciled,
     ).import_history(account_id, filename, content)
 

@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from domain.money import MoneyInput
+
 
 @dataclass(frozen=True, slots=True)
 class GicTerms:
@@ -15,5 +17,5 @@ class GicTerms:
     start_date: str | None = None
     maturity_date: str | None = None
     maturity_value: float | None = None
-    principal: float | None = None
+    principal: MoneyInput | None = None
     redeemable: bool = False

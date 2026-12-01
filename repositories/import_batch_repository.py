@@ -99,6 +99,12 @@ class ImportBatchRepository:
         ).fetchone()
         return self._from_row(row) if row else None
 
+    def get_by_hash_for_write(self, file_hash: str) -> ImportBatch | None:
+        """Serialize import lookup and writes inside the caller's connection context."""
+        if not self._connection.in_transaction:
+            self._connection.execute("BEGIN IMMEDIATE")
+        return self.get_by_hash(file_hash)
+
     def update_row_count(self, batch_id: int, row_count: int) -> None:
         self._connection.execute(
             "UPDATE import_batches SET row_count = ? WHERE id = ?",

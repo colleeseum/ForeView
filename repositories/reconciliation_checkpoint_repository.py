@@ -7,7 +7,6 @@ import sqlite3
 
 from domain.money import (
     MoneyInput,
-    from_cents,
     optional_cents,
     optional_storage_decimal,
     storage_decimal,
@@ -99,11 +98,11 @@ class ReconciliationCheckpointRepository:
             account_id=int(str(row[1])),
             period_start=None if row[2] is None else str(row[2]),
             reconciled_through=str(row[3]),
-            closing_balance=float(from_cents(row[4])),
-            net_change=float(from_cents(row[5])),
+            closing_balance_cents=int(str(row[4])),
+            net_change_cents=int(str(row[5])),
             transaction_count=int(str(row[6])),
             source=str(row[7]),
             status=str(row[8]),
-            difference=None if row[9] is None else float(from_cents(row[9])),
+            difference_cents=None if row[9] is None else int(str(row[9])),
             created_at=str(row[10]),
         )

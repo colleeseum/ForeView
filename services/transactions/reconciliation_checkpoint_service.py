@@ -9,8 +9,9 @@ import sqlite3
 from collections.abc import Iterable
 from datetime import date, timedelta
 
-from domain.money import MoneyInput, as_decimal
+from domain.money import MoneyInput, from_cents, optional_decimal_from_cents
 from domain.reconciliation_checkpoint import ReconciliationCheckpoint
+from domain.reconciliation_period import plan_checkpoint_reviews
 from repositories.reconciliation_checkpoint_repository import (
     ReconciliationCheckpointRepository,
 )
@@ -66,7 +67,9 @@ class ReconciliationCheckpointService:
                 continue
             if checkpoint.source == "manual" and stored_date == reconciled_through:
                 self._checkpoints.set_status(
-                    checkpoint.id, ReconciliationCheckpoint.SUPERSEDED, checkpoint.difference
+                    checkpoint.id,
+                    ReconciliationCheckpoint.SUPERSEDED,
+                    optional_decimal_from_cents(checkpoint.difference_cents),
                 )
 
     def locked_through(self, account_id: int) -> str | None:
@@ -90,21 +93,19 @@ class ReconciliationCheckpointService:
 
         Returns the checkpoints now needing review.
         """
-        dates = set(changed_dates)
+        dates = tuple(changed_dates)
+        checkpoints = self._checkpoints.active_for_account(account_id)
+        if not dates or not checkpoints:
+            return []
+        updates = plan_checkpoint_reviews(
+            checkpoints, self._transactions.dated_amounts(account_id), dates
+        )
         flagged = []
-        for checkpoint in self._checkpoints.active_for_account(account_id):
-            if not any(self._covers(checkpoint, day) for day in dates):
-                continue
-            net_change, count = self._transactions.period_totals(
-                account_id, checkpoint.period_start, checkpoint.reconciled_through
-            )
-            if (net_change, count) == (checkpoint.net_change, checkpoint.transaction_count):
-                continue
-            difference = as_decimal(net_change) - as_decimal(checkpoint.net_change)
+        for checkpoint_id, difference_cents in updates:
             self._checkpoints.set_status(
-                checkpoint.id, ReconciliationCheckpoint.NEEDS_REVIEW, difference
+                checkpoint_id, ReconciliationCheckpoint.NEEDS_REVIEW, from_cents(difference_cents)
             )
-            refreshed = self._checkpoints.get(checkpoint.id)
+            refreshed = self._checkpoints.get(checkpoint_id)
             if refreshed is not None:
                 flagged.append(refreshed)
         return flagged
@@ -126,35 +127,22 @@ class ReconciliationCheckpointService:
             overlaps = period_start is None or checkpoint_end >= period_start
             if checkpoint_end <= period_end and overlaps:
                 self._checkpoints.set_status(
-                    checkpoint.id, ReconciliationCheckpoint.SUPERSEDED, checkpoint.difference
+                    checkpoint.id,
+                    ReconciliationCheckpoint.SUPERSEDED,
+                    optional_decimal_from_cents(checkpoint.difference_cents),
                 )
-        net_change, count = self._transactions.period_totals(account_id, period_start, period_end)
+        net_cents, count = self._transactions.period_totals_cents(
+            account_id, period_start, period_end
+        )
         return self._checkpoints.create(
             account_id,
             period_start=period_start,
             reconciled_through=period_end,
             closing_balance=closing_balance,
-            net_change=net_change,
+            net_change=from_cents(net_cents),
             transaction_count=count,
             source=source,
         )
-
-    @staticmethod
-    def _covers(checkpoint: ReconciliationCheckpoint, day: str) -> bool:
-        try:
-            normalized_day = ReconciliationCheckpointService._canonical_date(day)
-            period_start = (
-                None
-                if checkpoint.period_start is None
-                else ReconciliationCheckpointService._canonical_date(checkpoint.period_start)
-            )
-            period_end = ReconciliationCheckpointService._canonical_date(
-                checkpoint.reconciled_through
-            )
-        except ValueError:
-            return False
-        started = period_start is None or normalized_day >= period_start
-        return started and normalized_day <= period_end
 
     @staticmethod
     def _canonical_date(value: str) -> str:

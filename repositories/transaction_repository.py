@@ -17,6 +17,7 @@ from domain.calendar_date import (
     parse_calendar_date,
 )
 from domain.money import from_cents, optional_cents, to_cents
+from domain.reconciliation_period import DatedAmount, period_totals_cents
 from domain.transaction import Transaction
 from domain.validation_error import ValidationError
 
@@ -162,24 +163,26 @@ class TransactionRepository:
     def period_totals(
         self, account_id: int, period_start: str | None, period_end: str
     ) -> tuple[float, int]:
-        """Net change and number of an account's transactions dated in a period.
+        """Legacy dollar representation of the net change and count."""
+        total, count = self.period_totals_cents(account_id, period_start, period_end)
+        return float(from_cents(total)), count
 
-        ``period_start`` is inclusive; None means from the first transaction.
-        """
+    def period_totals_cents(
+        self, account_id: int, period_start: str | None, period_end: str
+    ) -> tuple[int, int]:
+        """Net cents and count in the inclusive period; None starts at the first row."""
         start = date.fromisoformat(period_start) if period_start is not None else None
-        end = date.fromisoformat(period_end)
+        return period_totals_cents(
+            self.dated_amounts(account_id), start, date.fromisoformat(period_end)
+        )
+
+    def dated_amounts(self, account_id: int) -> tuple[DatedAmount, ...]:
+        """Read all dated ledger amounts for reconciliation in authoritative cents."""
         rows = self._connection.execute(
             "SELECT transaction_date, amount_cents FROM transactions WHERE account_id = ?",
             (account_id,),
         ).fetchall()
-        included = [
-            int(row[1])
-            for row in rows
-            if (transaction_date := parse_calendar_date(row[0])) is not None
-            and (start is None or transaction_date >= start)
-            and transaction_date <= end
-        ]
-        return float(from_cents(sum(included))), len(included)
+        return tuple((str(row[0]), int(row[1])) for row in rows)
 
     def amounts_between(self, account_id: int, start_date: str, end_date: str) -> list[float]:
         start = date.fromisoformat(start_date)

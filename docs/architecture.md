@@ -363,6 +363,11 @@ shared running balance calculation in `ingestion/running_balances.py`, and persi
 returned updates. The calculation accepts canonical rows in descending date and ID order
 and uses Decimal arithmetic on authoritative cents. A printed balance anchors earlier rows
 and is excluded from the updates.
+The reconciliation service passes active checkpoints and ledger amounts in cents to
+`domain/reconciliation_period.py`. The shared calculation compares inclusive period
+counts and totals and returns checkpoint IDs and cent differences. The service
+persists those decisions, while a preview caller can use the same calculation over
+proposed ledger rows. Public reconciliation amounts retain their numeric dollar format.
 Each occurrence matcher captures the starting account transaction ID, so lazy
 queries for later identity variants cannot match rows inserted earlier in the same
 file. Subsequent files get a fresh boundary that includes prior committed rows.

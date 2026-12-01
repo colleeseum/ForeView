@@ -23,8 +23,10 @@ entering active reconciled periods without storing anything. Legacy ISO date for
 are compared by calendar day in this analysis. IMP-01E (#158) extracts the running
 balance calculation from persistence so ordered import analysis can reuse it.
 Rebuilds read and write authoritative cents with Decimal arithmetic, preserving
-printed balances as anchors. The multi-file coordinator, checkpoint effects,
-signing/confirmation and UI delivery remain unimplemented.
+printed balances as anchors. IMP-01F (#164) shares checkpoint recheck calculations
+between confirmed imports and future preview analysis. It compares period counts
+and net change in exact cents and predicts which checkpoints need review.
+The multi-file coordinator, signing/confirmation and UI delivery remain unimplemented.
 
 Import matching now bounds lazy duplicate queries to the account ledger's starting
 transaction ID. This prevents mixed printed-balance/missing-balance rows in one

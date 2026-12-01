@@ -8,10 +8,13 @@ from __future__ import annotations
 import sqlite3
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 from flask import Flask
 
+from domain.reconciliation_checkpoint import ReconciliationCheckpoint
+from domain.reconciliation_period import plan_checkpoint_reviews
 from infrastructure.runtime_config import RuntimeConfig
 from ingestion.reconciled_period_change import ReconciledPeriodChange
 from institutions.questrade.sync import sync_questrade_connection
@@ -187,6 +190,61 @@ class ReconciliationCheckpointTests(unittest.TestCase):
 
         [current] = self.checkpoints.active(self.account)
         self.assertEqual((current.status, current.net_change), ("reconciled", 650.0))
+
+    def test_checkpoint_plan_and_confirmed_import_preserve_a_one_cent_difference(self):
+        transactions = TransactionRepository(self.connection)
+        large = transactions.create(self.account, "2026-01-24", 1000000000000000)
+        self.connection.execute(
+            "UPDATE transactions SET amount_cents = ? WHERE id = ?",
+            (100_000_000_000_000_001, large.id),
+        )
+        checkpoint = self.checkpoints.record_statement(
+            self.account, "2026-01-01", "2026-01-31", 600
+        )
+        self.assertEqual(checkpoint.net_change_cents, 100_000_000_000_060_001)
+        proposed = (*transactions.dated_amounts(self.account), ("2026-01-31", 1))
+        before = tuple(self.connection.iterdump())
+        self.assertEqual(
+            plan_checkpoint_reviews((checkpoint,), proposed, ("20260131",)),
+            ((checkpoint.id, 1),),
+        )
+        self.assertEqual(tuple(self.connection.iterdump()), before)
+
+        import_csv_transactions(
+            self.connection,
+            self.account,
+            "one-cent.csv",
+            _csv("2026-01-31,Adjustment,0.01,\n"),
+            allow_reconciled=True,
+        )
+
+        [flagged] = self.checkpoints.active(self.account)
+        self.assertEqual(flagged.status, ReconciliationCheckpoint.NEEDS_REVIEW)
+        self.assertEqual(flagged.difference_cents, 1)
+        self.assertEqual(flagged.net_change_cents, checkpoint.net_change_cents)
+
+    def test_checkpoint_plan_compares_counts_and_respects_inclusive_periods(self):
+        checkpoint = ReconciliationCheckpointRepository(self.connection).create(
+            self.account,
+            period_start="2026-W05-5",
+            reconciled_through="20260131",
+            closing_balance=600,
+            net_change=0,
+            transaction_count=0,
+            source="statement",
+        )
+        other_checkpoints = (
+            replace(checkpoint, id=checkpoint.id + 1, period_start="unknown"),
+            replace(checkpoint, id=checkpoint.id + 2, reconciled_through="unknown"),
+            replace(checkpoint, id=checkpoint.id + 3, status=ReconciliationCheckpoint.SUPERSEDED),
+        )
+        ledger = (("2026-01-29", 500), ("2026-02-01", 500), ("unknown", 500), ("20260131", 0))
+        self.assertEqual(
+            plan_checkpoint_reviews((checkpoint, *other_checkpoints), ledger, ("2026-W05-6",)),
+            ((checkpoint.id, 0),),
+        )
+        self.assertEqual(plan_checkpoint_reviews((checkpoint,), ledger, ("2026-02-01",)), ())
+        self.assertEqual(plan_checkpoint_reviews((checkpoint,), ledger[:-1], ("2026-W05-5",)), ())
 
     def test_confirmed_legacy_iso_import_flags_the_period(self):
         self._reconcile_january()

@@ -226,7 +226,8 @@ inserted in the same file when a later row uses a different printed-balance key.
 | CSV parsing adapters (#154) | Pure generic/RBC CSV evidence with layout/account/raw-row parity tests | Shared parsing contracts |
 | CSV transaction analysis (#156) | Consistent read-only account/batch/ledger/checkpoint snapshot, occurrence decisions and locked-period warnings for one document | CSV parsing adapters |
 | Shared balance calculation (#158) | Calculate running balance updates from ordered, eligible ledger rows in cents and reuse the calculation in the existing rebuild | CSV transaction analysis |
-| CSV cumulative effects | Complete ordered CSV effect proposals, including balance/checkpoint changes and fingerprints | CSV transaction analysis and shared balance calculation |
+| Shared checkpoint recheck (#164) | Compare period totals and counts in cents and reuse the result in confirmed imports | CSV transaction analysis |
+| CSV cumulative effects | Complete ordered CSV effect proposals, including balance/checkpoint changes and fingerprints | CSV transaction analysis, shared balance calculation, and shared checkpoint recheck |
 | EQ adapter | Pure EQ PDF proposal and existing import parity, preserving the legacy explicit-account fallback | Shared contracts |
 | RBC deposit adapter | Pure deposit proposal, balance/reconciliation effects and parity | Shared contracts |
 | RBC investment adapters | GIC, RESP and TFSA proposals including child accounts, copied ownership and snapshot semantics; split further if necessary | Shared contracts |

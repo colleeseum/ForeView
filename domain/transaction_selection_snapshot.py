@@ -3,23 +3,20 @@
 
 from dataclasses import dataclass, field
 
-from domain.account import Account
-from domain.balance_anchor import BalanceAnchor
-from domain.balance_recalculation_row import BalanceRecalculationRow
 from domain.import_batch import ImportBatch
-from domain.reconciliation_checkpoint import ReconciliationCheckpoint
-from domain.transaction_analysis_ledger_row import TransactionAnalysisLedgerRow
+from domain.statement_reconciliation import StatementReconciliation
+from domain.transaction_account_snapshot import TransactionAccountSnapshot
 
 
 @dataclass(frozen=True, slots=True)
 class TransactionSelectionSnapshot:
-    """Committed inputs for an ordered transaction analysis on one account."""
+    """Committed inputs for the selected account and any stored repeat targets."""
 
-    account: Account = field(repr=False)
+    selected: TransactionAccountSnapshot = field(repr=False)
+    related: tuple[TransactionAccountSnapshot, ...] = field(repr=False)
     batches: tuple[tuple[str, ImportBatch | None], ...] = field(repr=False)
-    ledger: tuple[TransactionAnalysisLedgerRow, ...] = field(repr=False)
-    checkpoints: tuple[ReconciliationCheckpoint, ...] = field(repr=False)
-    anchor: BalanceAnchor | None = field(repr=False)
-    balance_rows: tuple[BalanceRecalculationRow, ...] = field(repr=False)
-    excluded_sources: tuple[str, ...]
+    repeat_reconciliations: tuple[tuple[int, StatementReconciliation | None], ...] = field(
+        repr=False
+    )
+    selected_reconciliations: tuple[StatementReconciliation, ...] = field(repr=False)
     statement_sources: tuple[str, ...]

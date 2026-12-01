@@ -11,6 +11,7 @@ from collections.abc import Callable
 from domain.money import from_cents, optional_decimal_from_cents
 from domain.statement_balance_comparison import StatementBalanceComparison
 from ingestion.parsing.import_source import ImportSource
+from ingestion.parsing.parsed_deposit_statement import ParsedDepositStatement
 from ingestion.statement_import import account_digits, content_hash, unrecognized_pdf
 from repositories.account_repository import AccountRepository
 from repositories.balance_snapshot_repository import BalanceSnapshotRepository
@@ -20,9 +21,9 @@ from repositories.transaction_repository import TransactionRepository
 from services.transactions.reconciliation_checkpoint_service import ReconciliationCheckpointService
 from services.transactions.transaction_service import TransactionService
 
-from .deposit_statement_parser import ParsedRbcDepositStatement
+from .raw_sources import RBC_DEPOSIT_SNAPSHOT_SOURCE
 
-StatementParser = Callable[[ImportSource], ParsedRbcDepositStatement]
+StatementParser = Callable[[ImportSource], ParsedDepositStatement]
 
 
 class RbcDepositImportService:
@@ -132,6 +133,6 @@ class RbcDepositImportService:
             account_id,
             statement_end,
             from_cents(closing_balance_cents),
-            source_sheet="RBC PDF reconciliation",
+            source_sheet=RBC_DEPOSIT_SNAPSHOT_SOURCE,
             source_address=filename,
         )

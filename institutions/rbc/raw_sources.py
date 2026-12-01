@@ -10,6 +10,7 @@ Rows with these tags carry the balance printed on the statement in their
 RBC_GIC_PDF = "rbc_gic_pdf"
 RBC_GIC_PDF_CASH = "rbc_gic_pdf_cash"
 RBC_TFSA_PDF = "rbc_tfsa_pdf"
+RBC_DEPOSIT_SNAPSHOT_SOURCE = "RBC PDF reconciliation"
 
 STATEMENT_SOURCES = (
     RBC_GIC_PDF,

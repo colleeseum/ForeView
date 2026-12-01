@@ -11,7 +11,7 @@ from datetime import date, timedelta
 
 from domain.money import MoneyInput, from_cents, optional_decimal_from_cents
 from domain.reconciliation_checkpoint import ReconciliationCheckpoint
-from domain.reconciliation_period import plan_checkpoint_reviews
+from domain.reconciliation_period import plan_checkpoint_reviews, superseded_checkpoint_ids
 from repositories.reconciliation_checkpoint_repository import (
     ReconciliationCheckpointRepository,
 )
@@ -119,18 +119,19 @@ class ReconciliationCheckpointService:
         source: str,
     ) -> ReconciliationCheckpoint:
         # A new reconciliation replaces earlier ones for any part of the same period.
-        for checkpoint in self._checkpoints.active_for_account(account_id):
-            try:
-                checkpoint_end = self._canonical_date(checkpoint.reconciled_through)
-            except ValueError:
-                continue
-            overlaps = period_start is None or checkpoint_end >= period_start
-            if checkpoint_end <= period_end and overlaps:
-                self._checkpoints.set_status(
-                    checkpoint.id,
-                    ReconciliationCheckpoint.SUPERSEDED,
-                    optional_decimal_from_cents(checkpoint.difference_cents),
-                )
+        checkpoints = {
+            checkpoint.id: checkpoint
+            for checkpoint in self._checkpoints.active_for_account(account_id)
+        }
+        start = date.fromisoformat(period_start) if period_start is not None else None
+        for checkpoint_id in superseded_checkpoint_ids(
+            checkpoints.values(), start, date.fromisoformat(period_end)
+        ):
+            self._checkpoints.set_status(
+                checkpoint_id,
+                ReconciliationCheckpoint.SUPERSEDED,
+                optional_decimal_from_cents(checkpoints[checkpoint_id].difference_cents),
+            )
         net_cents, count = self._transactions.period_totals_cents(
             account_id, period_start, period_end
         )

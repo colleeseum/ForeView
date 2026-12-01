@@ -265,8 +265,12 @@ account, batch, integer-cent ledger and active checkpoint facts in one read
 transaction, closing it on success and failure. `TransactionAnalysisService` consumes that
 snapshot and parsed evidence to return immutable per-row matching and locked-period
 decisions. It compares equivalent ISO calendar forms without rewriting legacy
-dates. For ordered CSV and EQ PDF selections on one existing account, the same read transaction
-also captures the selected balance anchor, eligible rows and their raw provenance.
+dates. For ordered CSV, EQ PDF and RBC deposit PDF selections, the same read
+transaction captures the selected balance anchor, eligible rows and their raw
+provenance. A deposit selection also captures existing statement periods, repeat
+reconciliations and the balance observations of any original account a repeat
+can refresh. The fingerprint includes each observation's replacement key and
+exact monetary values.
 Analysis carries new rows, shared running-balance updates and exact checkpoint
 rechecks forward in memory. Exact-file matches retain stored batch provenance or
 reference the earlier proposed file in the selection. New transaction references
@@ -390,6 +394,12 @@ summary with exact ledger totals and accepts a difference of at most one cent
 when the period contains transactions. A stored repeat refreshes the reconciliation's
 account from its saved closing cents. Snapshot provenance includes the submitted
 filename, so a renamed repeat can add an observation for the same date.
+Ordered preview analysis models those upserts and running balances in memory,
+including a separate rebuild of the selected account when the repeat targets a
+different account. A new matched statement supersedes active checkpoints with
+ends inside the statement period and proposes a replacement checkpoint. A
+different file for an already recorded account and period fails analysis in
+line with the reconciliation table's uniqueness rule.
 Each occurrence matcher captures the starting account transaction ID, so lazy
 queries for later identity variants cannot match rows inserted earlier in the same
 file. Subsequent files get a fresh boundary that includes prior committed rows.

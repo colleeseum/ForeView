@@ -31,3 +31,7 @@ class TransactionFileEffects:
         if self.repeats_file_index is not None:
             return self.repeated_imported_count
         return self.analysis.duplicate_count
+
+    @property
+    def batch_row_count(self) -> int:
+        return self.analysis.new_count

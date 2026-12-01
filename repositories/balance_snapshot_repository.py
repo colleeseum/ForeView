@@ -6,6 +6,7 @@ from __future__ import annotations
 import sqlite3
 
 from domain.balance_snapshot import BalanceSnapshot
+from domain.balance_snapshot_evidence import BalanceSnapshotEvidence
 from domain.money import (
     MoneyInput,
     as_decimal,
@@ -137,6 +138,16 @@ class BalanceSnapshotRepository:
             (account_id,),
         ).fetchall()
         return [self._from_row(row) for row in rows]
+
+    def evidence_for_account(self, account_id: int) -> tuple[BalanceSnapshotEvidence, ...]:
+        """Read the observations that a preview may use or replace."""
+        rows = self._connection.execute(
+            """SELECT id, snapshot_date, amount_cents, source_sheet, source_address,
+                      contribution_cents, lock_date, maturity_date, interest_rate
+               FROM balance_snapshots WHERE account_id = ? ORDER BY id""",
+            (account_id,),
+        )
+        return tuple(BalanceSnapshotEvidence(*row) for row in rows)
 
     @staticmethod
     def _from_row(row: sqlite3.Row | tuple[object, ...]) -> BalanceSnapshot:

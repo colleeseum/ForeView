@@ -35,8 +35,12 @@ page/line evidence. The current direct importer and PDF auto-detection retain
 their existing behavior. IMP-01I (#170) extracts immutable RBC deposit statement
 summaries from the supported English and French PDF layouts. The direct importer
 uses that evidence and the shared cent-exact comparison for reconciliation.
-Ordered RBC deposit effects (#171), other provider PDF effects, signed confirmation
-and browser delivery remain subsequent work.
+IMP-01J (#171) adds read-only analysis of ordered selections containing RBC deposit
+statements. Statements use activity from earlier files and can change the balance
+anchor and reconciliation checkpoints seen by later files. The analysis includes
+the original-account refresh and selected-account rebuild for stored repeats.
+Other provider PDF effects, signed confirmation and browser delivery remain
+subsequent work.
 
 Import matching now bounds lazy duplicate queries to the account ledger's starting
 transaction ID. This prevents mixed printed-balance/missing-balance rows in one

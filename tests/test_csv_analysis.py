@@ -402,17 +402,19 @@ def test_account_batch_ledger_and_checkpoints_share_one_read_snapshot(model, mon
     if ordered:
         state = repository.read_selection(account, (file_hash,), institution_registry())
         assert state.batches == ((file_hash, None),)
-        assert state.balance_rows == () and state.anchor is None
+        assert state.selected.balance_rows == () and state.selected.anchor is None
+        assert state.selected.ledger == () and state.selected.checkpoints == ()
     else:
         state = repository.read(account, file_hash)
         assert state.existing_batch is None
-    assert state.ledger == () and state.checkpoints == ()
+        assert state.ledger == () and state.checkpoints == ()
     monkeypatch.setattr(AccountRepository, "get", original_get)
     if ordered:
         current = repository.read_selection(account, (file_hash,), institution_registry())
         assert dict(current.batches)[file_hash] is not None
-        assert len(current.balance_rows) == 1 and current.anchor is not None
+        assert len(current.selected.balance_rows) == 1 and current.selected.anchor is not None
+        assert len(current.selected.ledger) == len(current.selected.checkpoints) == 1
     else:
         current = repository.read(account, file_hash)
         assert current.existing_batch is not None
-    assert len(current.ledger) == len(current.checkpoints) == 1
+        assert len(current.ledger) == len(current.checkpoints) == 1

@@ -63,3 +63,18 @@ def plan_checkpoint_reviews(
             difference_cents = int(Decimal(net_cents) - checkpoint.net_change_cents)
             updates.append((checkpoint.id, difference_cents))
     return tuple(updates)
+
+
+def superseded_checkpoint_ids(
+    checkpoints: Iterable[ReconciliationCheckpoint],
+    start: date | None,
+    end: date,
+) -> tuple[int, ...]:
+    """Find active checkpoints whose end falls inside the new reconciliation."""
+    return tuple(
+        checkpoint.id
+        for checkpoint in checkpoints
+        if (day := parse_calendar_date(checkpoint.reconciled_through)) is not None
+        and (start is None or start <= day)
+        and day <= end
+    )

@@ -8,6 +8,7 @@ from collections.abc import Collection, Mapping
 from datetime import date
 from typing import cast
 
+from domain.account import Account
 from domain.balance_anchor import BalanceAnchor
 from domain.balance_recalculation_row import BalanceRecalculationRow
 from domain.calendar_date import (
@@ -352,6 +353,18 @@ class TransactionRepository:
             (account_id, *source_names),
         ).fetchone()
         return row is not None
+
+    def effective_balance_exclusions(
+        self,
+        account: Account,
+        excluded_sources: Collection[str],
+        including_snapshot_sources: Collection[str],
+    ) -> tuple[str, ...]:
+        if account.balance_includes_children or self.has_snapshot_source(
+            account.id, including_snapshot_sources
+        ):
+            return ()
+        return tuple(sorted(excluded_sources))
 
     def rows_for_balance_recalculation(
         self,

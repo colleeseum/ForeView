@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 class CsvLedgerRow:
     """Stored matching facts with authoritative integer-cent money."""
 
+    id: int
     transaction_date: str
     amount_cents: int
     description: str | None = field(repr=False)

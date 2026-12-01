@@ -66,24 +66,17 @@ class TransactionService:
             if account is not None and account.institution
             else None
         )
-        excluded_sources = institution_registry().balance_excluded_sources()
-        include_excluded = bool(
-            account
-            and (
-                account.balance_includes_children
-                or (
-                    provider
-                    and self._transactions.has_snapshot_source(
-                        account_id, provider.balance_including_snapshot_sources
-                    )
-                )
+        excluded_sources: Collection[str] = institution_registry().balance_excluded_sources()
+        if account is not None:
+            excluded_sources = self._transactions.effective_balance_exclusions(
+                account,
+                excluded_sources,
+                provider.balance_including_snapshot_sources if provider else (),
             )
-        )
         # Rows are ordered newest first, so only the first can follow the anchor.
         return self._transactions.rows_for_balance_recalculation(
             account_id,
             excluded_sources,
-            include_excluded=include_excluded,
             include_malformed=include_malformed,
         )
 

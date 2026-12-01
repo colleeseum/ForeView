@@ -263,8 +263,14 @@ account, batch, integer-cent ledger and active checkpoint facts in one read
 transaction, closing it on success and failure. `CsvAnalysisService` consumes that
 snapshot and parsed evidence to return immutable per-row matching and locked-period
 decisions. It compares equivalent ISO calendar forms without rewriting legacy
-dates. It does not invoke writing importers/guards, calculate cumulative multi-file
-effects or authorize confirmation. The result is not exposed by an HTTP endpoint.
+dates. For ordered CSV selections on one existing account, the same read transaction
+also captures the selected balance anchor, eligible rows and their raw provenance.
+Analysis carries new rows, shared running-balance updates and exact checkpoint
+rechecks forward in memory. Exact-file matches retain stored batch provenance or
+reference the earlier proposed file in the selection. New transaction references
+are local to the proposal. A fingerprint identifies the committed inputs to the
+analysis. The service invokes no writing importers or guards. HTTP delivery and
+confirmation remain separate work.
 
 The detailed provider contract and extension procedure are maintained in
 `institutions/README.md`.

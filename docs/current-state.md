@@ -14,9 +14,8 @@ are not yet wired into existing imports. IMP-01C (#154) adds pure generic/RBC CS
 adapters that reuse existing layout policies while deriving integer cents from
 original decimal text rather than legacy float values. Ordered occurrences,
 source-language descriptions, original row evidence, account checks and generic
-fallback are retained. CSV analysis and provider-specific effects remain subsequent
-work; the existing transaction import selection review still
-calls the direct importer and is not a parsed preview. IMP-01D (#156) adds
+fallback are retained. The existing transaction import selection review still
+calls the direct importer. IMP-01D (#156) adds
 single-document CSV analysis against a dedicated read-only SQLite snapshot. It
 reports occurrence-based duplicates, exact-file batch provenance and new rows
 entering active reconciled periods without storing anything. Legacy ISO date forms
@@ -26,7 +25,11 @@ Rebuilds read and write authoritative cents with Decimal arithmetic, preserving
 printed balances as anchors. IMP-01F (#164) shares checkpoint recheck calculations
 between confirmed imports and future preview analysis. It compares period counts
 and net change in exact cents and predicts which checkpoints need review.
-The multi-file coordinator, signing/confirmation and UI delivery remain unimplemented.
+IMP-01G (#166) analyses ordered CSV selections for one existing account, carrying
+each file's proposed transactions, running balances and checkpoint changes forward
+in memory. The result fingerprints the committed starting state and records both
+stored batch provenance and repeats within the selection. Provider PDF effects,
+signed confirmation and browser delivery remain subsequent work.
 
 Import matching now bounds lazy duplicate queries to the account ledger's starting
 transaction ID. This prevents mixed printed-balance/missing-balance rows in one

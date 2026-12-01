@@ -84,6 +84,14 @@ def test_immutable_csv_parsing_is_read_only_and_matches_current_import(tmp_path,
     assert analysis.status == "analysed"
     assert analysis.new_count == 2 and analysis.duplicate_count == 0
     assert analysis.reconciled_period_count == 0
+    redownloaded = parser.parse(
+        ImportSource("redownloaded.csv", source.content + b"\n"), context=context
+    )
+    assert redownloaded is not None
+    ordered = analysis_service.analyse_selection(account, (document, redownloaded))
+    assert ordered.files[0].analysis == analysis
+    assert ordered.files[1].new_transactions == ()
+    assert ordered.files[1].duplicate_count == 2
     with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as reader:
         assert tuple(reader.iterdump()) == dump_before_analysis
     with closing(sqlite3.connect(database)) as connection, connection:
@@ -97,16 +105,17 @@ def test_immutable_csv_parsing_is_read_only_and_matches_current_import(tmp_path,
             assert parsed.description == transaction.description
             assert parsed.amount_cents == to_cents(transaction.amount)
             assert parsed.source_balance_cents == optional_cents(transaction.balance_after)
+        overlapping = analysis_service.analyse(account, redownloaded)
+        assert overlapping.status == "analysed"
+        assert overlapping.duplicate_count == 2 and overlapping.new_count == 0
+        applied_overlap = CsvImportService(connection).import_transactions(
+            account, redownloaded.source.filename, redownloaded.source.content
+        )
+        assert applied_overlap["imported"] == len(ordered.files[1].new_transactions)
+        assert applied_overlap["duplicates"] == ordered.files[1].duplicate_count
     repeated = analysis_service.analyse(account, document)
     assert repeated.status == "already_imported"
     assert repeated.duplicate_count == 2 and repeated.new_count == 0
-    redownloaded = parser.parse(
-        ImportSource("redownloaded.csv", source.content + b"\n"), context=context
-    )
-    assert redownloaded is not None
-    overlapping = analysis_service.analyse(account, redownloaded)
-    assert overlapping.status == "analysed"
-    assert overlapping.duplicate_count == 2 and overlapping.new_count == 0
 
 
 def _count(connection: sqlite3.Connection) -> int:

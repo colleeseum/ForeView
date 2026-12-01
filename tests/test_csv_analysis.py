@@ -12,12 +12,16 @@ from domain.validation_error import ValidationError
 from ingestion.parsing.generic_csv_parser import GenericCsvParser
 from ingestion.parsing.import_source import ImportSource
 from ingestion.parsing.parse_context import ParseContext
+from institution_support.registry import institution_registry
 from repositories.account_repository import AccountRepository
+from repositories.balance_snapshot_repository import BalanceSnapshotRepository
 from repositories.csv_analysis_repository import CsvAnalysisRepository
 from repositories.import_batch_repository import ImportBatchRepository
 from repositories.reconciliation_checkpoint_repository import ReconciliationCheckpointRepository
 from repositories.transaction_repository import TransactionRepository
 from services.imports.csv_analysis_service import CsvAnalysisService
+from services.imports.csv_import_service import CsvImportService
+from services.transactions.transaction_service import TransactionService
 from tests.support import create_account, ensure_domain_schema
 
 
@@ -53,6 +57,142 @@ def analyse(model, parsed):
         return CsvAnalysisService(CsvAnalysisRepository(database)).analyse(account, parsed)
     finally:
         assert dump(database) == before
+
+
+def analyse_selection(model, *documents):
+    database, account = model
+    before = dump(database)
+    try:
+        return CsvAnalysisService(CsvAnalysisRepository(database)).analyse_selection(
+            account, documents
+        )
+    finally:
+        assert dump(database) == before
+
+
+def test_ordered_analysis_matches_confirmed_imports_and_carries_recalculated_balances(model):
+    database, account = model
+    with edit(database) as connection:
+        BalanceSnapshotRepository(connection).add(account, "2026-01-31", 100)
+        locked = checkpoint(connection, account, "2026-01-31")
+
+    first = document("2026-01-20,10,Deposit")
+    second = document(
+        "2026-01-20,10,Deposit,100",
+        "2026-01-19,-3,Purchase,",
+        header="Date,Amount,Description,Balance",
+    )
+    third = replace(second, source=replace(second.source, filename="renamed.csv"))
+    ordered = analyse_selection(model, first, second, third)
+    assert ordered == analyse_selection(model, first, second, third)
+    assert [file.duplicate_count for file in ordered.files] == [0, 1, 1]
+    assert [file.analysis.reconciled_period_count for file in ordered.files] == [1, 1, 0]
+    assert ordered.files[2].repeats_file_index == 1
+    assert ordered.files[2].status == "already_imported"
+    assert ordered.files[2].new_transactions == ()
+    assert ordered.files[2].checkpoint_reviews == ()
+    assert not ordered.files[1].analysis.rows[1].duplicate
+    assert ordered.files[1].analysis.rows[1].row.source_balance_cents is None
+
+    reversed_order = analyse_selection(model, second, first)
+    assert reversed_order.state_fingerprint == ordered.state_fingerprint
+    assert [file.analysis.new_count for file in reversed_order.files] == [2, 0]
+
+    with edit(database) as connection:
+        for parsed, file in zip((first, second, third), ordered.files, strict=True):
+            applied = CsvImportService(connection).import_transactions(
+                account, parsed.source.filename, parsed.source.content, allow_reconciled=True
+            )
+            assert applied["imported"] == len(file.new_transactions)
+            assert applied["duplicates"] == file.duplicate_count
+            TransactionService(connection).recalculate_balances(account)
+            assert dict(
+                connection.execute("SELECT id, balance_after_cents FROM transactions")
+            ) == dict(file.balance_updates)
+            for checkpoint_id, difference in file.checkpoint_reviews:
+                assert checkpoint_id == locked.id
+                saved = ReconciliationCheckpointRepository(connection).get(checkpoint_id)
+                assert saved is not None
+                assert saved.status == ReconciliationCheckpoint.NEEDS_REVIEW
+                assert saved.difference_cents == difference
+    assert [file.checkpoint_reviews for file in ordered.files] == [
+        ((locked.id, 1000),),
+        ((locked.id, 700),),
+        (),
+    ]
+
+
+def test_committed_batch_repeat_keeps_provenance_and_can_rebuild_balance(model):
+    database, account = model
+    first = document("2026-01-20,10,Deposit")
+    next_file = document("2026-01-20,10,Deposit,100", header="Date,Amount,Description,Balance")
+    with edit(database) as connection:
+        other = create_account(connection, "Other", "tfsa", account_number="000002")
+        batch = ImportBatchRepository(connection).create(
+            other, "original.csv", first.source.content_hash, row_count=7
+        )
+        row = TransactionRepository(connection).create(
+            account, "2026-01-20", 10, description="Deposit"
+        )
+        BalanceSnapshotRepository(connection).add(account, "2026-01-31", 100)
+    result = analyse_selection(model, first, next_file)
+    duplicate, following = result.files
+    assert duplicate.analysis.existing_batch == batch
+    assert duplicate.duplicate_count == 7
+    assert duplicate.status == "already_imported"
+    assert duplicate.balance_updates == ((row.id, 10_000),)
+    assert following.analysis.rows[0].duplicate
+
+
+def test_ordered_analysis_uses_provider_balance_exclusions(model):
+    database, account = model
+    with edit(database) as connection:
+        BalanceSnapshotRepository(connection).add(account, "2026-01-31", 100)
+    excluded = document(
+        "2026-01-19,2,Excluded,rbc_tfsa_pdf", header="Date,Amount,Description,source"
+    )
+    included = document("2026-01-20,10,Deposit")
+    initial, following = analyse_selection(model, excluded, included).files
+    [(source_row_number, excluded_id)] = initial.new_transactions
+    assert source_row_number == 2
+    assert initial.balance_updates == ()
+    assert excluded_id not in dict(following.balance_updates)
+    assert list(dict(following.balance_updates).values()) == [10_000]
+
+
+@pytest.mark.parametrize("change", ["account", "ledger", "anchor", "checkpoint", "batch"])
+def test_selection_fingerprint_covers_committed_analysis_inputs(model, change):
+    database, account = model
+    parsed = document("2026-01-20,1,Deposit")
+    before = analyse_selection(model, parsed).state_fingerprint
+    with edit(database) as connection:
+        if change == "account":
+            connection.execute(
+                "UPDATE accounts SET account_number = ? WHERE id = ?", ("2", account)
+            )
+        elif change == "ledger":
+            TransactionRepository(connection).create(account, "2026-01-20", 1)
+        elif change == "anchor":
+            BalanceSnapshotRepository(connection).add(account, "2026-01-31", 100)
+        elif change == "checkpoint":
+            checkpoint(connection, account, "2026-01-31")
+        else:
+            ImportBatchRepository(connection).create(
+                account, "first.csv", parsed.source.content_hash
+            )
+    assert analyse_selection(model, parsed).state_fingerprint != before
+
+
+def test_later_invalid_file_and_empty_selection_leave_database_unchanged(model):
+    first = document("2026-01-20,10,Deposit")
+    with pytest.raises(ValueError, match="at least one"):
+        analyse_selection(model)
+    for later in (
+        replace(first, account_number="000002"),
+        replace(document("2026-01-21,20,Deposit"), account_number="000002"),
+    ):
+        with pytest.raises(ValueError, match="does not match"):
+            analyse_selection(model, first, later)
 
 
 def checkpoint(connection, account, through, status=ReconciliationCheckpoint.RECONCILED):
@@ -235,7 +375,8 @@ def test_snapshot_connection_is_read_only_and_closed_even_on_errors(model, monke
             connection.execute("SELECT 1")
 
 
-def test_account_batch_ledger_and_checkpoints_share_one_read_snapshot(model, monkeypatch):
+@pytest.mark.parametrize("ordered", [False, True])
+def test_account_batch_ledger_and_checkpoints_share_one_read_snapshot(model, monkeypatch, ordered):
     database, account = model
     parsed = document("2026-01-20,1,Credit")
     with edit(database) as connection:
@@ -246,6 +387,7 @@ def test_account_batch_ledger_and_checkpoints_share_one_read_snapshot(model, mon
         result = original_get(self, account_id)  # Establish the SQLite read snapshot.
         with edit(database) as writer:
             TransactionRepository(writer).create(account, "2026-01-20", 1, description="Credit")
+            BalanceSnapshotRepository(writer).add(account, "2026-01-31", 100)
             checkpoint(writer, account, "2026-01-31")
             ImportBatchRepository(writer).create(
                 account, "concurrent.csv", parsed.source.content_hash
@@ -253,9 +395,22 @@ def test_account_batch_ledger_and_checkpoints_share_one_read_snapshot(model, mon
         return result
 
     monkeypatch.setattr(AccountRepository, "get", read_then_change)
-    state = CsvAnalysisRepository(database).read(account, parsed.source.content_hash)
-    assert state.ledger == () and state.checkpoints == () and state.existing_batch is None
+    repository = CsvAnalysisRepository(database)
+    file_hash = parsed.source.content_hash
+    if ordered:
+        state = repository.read_selection(account, (file_hash,), institution_registry())
+        assert state.batches == ((file_hash, None),)
+        assert state.balance_rows == () and state.anchor is None
+    else:
+        state = repository.read(account, file_hash)
+        assert state.existing_batch is None
+    assert state.ledger == () and state.checkpoints == ()
     monkeypatch.setattr(AccountRepository, "get", original_get)
-    current = CsvAnalysisRepository(database).read(account, parsed.source.content_hash)
+    if ordered:
+        current = repository.read_selection(account, (file_hash,), institution_registry())
+        assert dict(current.batches)[file_hash] is not None
+        assert len(current.balance_rows) == 1 and current.anchor is not None
+    else:
+        current = repository.read(account, file_hash)
+        assert current.existing_batch is not None
     assert len(current.ledger) == len(current.checkpoints) == 1
-    assert current.existing_batch is not None

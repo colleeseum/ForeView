@@ -215,10 +215,15 @@ These stricter malformed-input checks do not change the legacy direct importer.
 IMP-01D (#156) adds single-document transaction analysis with a dedicated read-only
 database snapshot, occurrence decisions, exact-file provenance and locked-period
 warnings. Equivalent legacy ISO dates compare by calendar day without mutation.
-This is not yet a complete financial-effect proposal: cumulative balance/checkpoint
-effects, fingerprints and confirmation remain subsequent work. Existing import
-matching also captures its starting ledger boundary to avoid counting a row newly
-inserted in the same file when a later row uses a different printed-balance key.
+Existing import matching also captures its starting ledger boundary to avoid
+counting a row newly inserted in the same file when a later row uses a different
+printed-balance key. IMP-01G (#166) adds ordered CSV analysis for one existing
+account. It applies proposed inserts and the shared running balance and checkpoint
+calculations in memory after each file. Repeats within a selection reference the
+first proposed file and use its imported row count. New transaction references
+are local to the proposal. The state fingerprint describes the committed starting
+facts for the selected account and file hashes. Confirmation must bind the
+ordered proposal and its fingerprint together.
 
 | Batch | Independently reviewable outcome | Dependency |
 | --- | --- | --- |
@@ -227,7 +232,7 @@ inserted in the same file when a later row uses a different printed-balance key.
 | CSV transaction analysis (#156) | Consistent read-only account/batch/ledger/checkpoint snapshot, occurrence decisions and locked-period warnings for one document | CSV parsing adapters |
 | Shared balance calculation (#158) | Calculate running balance updates from ordered, eligible ledger rows in cents and reuse the calculation in the existing rebuild | CSV transaction analysis |
 | Shared checkpoint recheck (#164) | Compare period totals and counts in cents and reuse the result in confirmed imports | CSV transaction analysis |
-| CSV cumulative effects | Complete ordered CSV effect proposals, including balance/checkpoint changes and fingerprints | CSV transaction analysis, shared balance calculation, and shared checkpoint recheck |
+| CSV cumulative effects (#166) | Ordered effects for a CSV selection on one existing account, including balance/checkpoint changes and a starting-state fingerprint | CSV transaction analysis, shared balance calculation, and shared checkpoint recheck |
 | EQ adapter | Pure EQ PDF proposal and existing import parity, preserving the legacy explicit-account fallback | Shared contracts |
 | RBC deposit adapter | Pure deposit proposal, balance/reconciliation effects and parity | Shared contracts |
 | RBC investment adapters | GIC, RESP and TFSA proposals including child accounts, copied ownership and snapshot semantics; split further if necessary | Shared contracts |

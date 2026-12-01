@@ -39,8 +39,10 @@ IMP-01J (#171) adds read-only analysis of ordered selections containing RBC depo
 statements. Statements use activity from earlier files and can change the balance
 anchor and reconciliation checkpoints seen by later files. The analysis includes
 the original-account refresh and selected-account rebuild for stored repeats.
-Other provider PDF effects, signed confirmation and browser delivery remain
-subsequent work.
+IMP-01K (#176) shares RBC TFSA and RESP GIC history parsing between direct import
+and immutable preview evidence, including exact cents and distinct GIC and savings
+activity. Ordered GIC account and ownership effects, other provider PDF effects,
+signed confirmation and browser delivery remain subsequent work.
 
 Import matching now bounds lazy duplicate queries to the account ledger's starting
 transaction ID. This prevents mixed printed-balance/missing-balance rows in one

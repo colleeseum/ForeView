@@ -247,7 +247,9 @@ auto-detection does not include this fallback.
 | EQ adapter (#168) | Pure EQ PDF proposal and existing import parity, including ordered CSV/EQ selections and the explicit-account fallback | CSV cumulative effects |
 | RBC deposit evidence and comparison (#170) | Pure bilingual statement evidence and the same cent-exact calculation for direct reconciliation and later preview | Shared contracts |
 | RBC deposit effects (#171) | Ordered deposit proposals including snapshots, reconciliation, checkpoint and balance effects for new and repeated files | RBC deposit evidence and ordered transaction analysis |
-| RBC investment adapters | GIC, RESP and TFSA proposals including child accounts, copied ownership and snapshot semantics; split further if necessary | Shared contracts |
+| RBC GIC history evidence (#176) | Immutable, cent-exact TFSA and RESP history with separate GIC and savings activity and legacy import parity | Shared contracts |
+| RBC GIC history effects | Propose resolved GIC and savings accounts, copied ownership, snapshots and ledger updates | RBC GIC history evidence |
+| RBC TFSA investment adapters | Annual statement and maturity notice proposals including child accounts, copied ownership and snapshot semantics | Shared contracts |
 | Achieva adapter | Complete term-deposit, copied-ownership and account-metadata effects and parity | Shared contracts |
 | Manulife adapter | Complete RRSP statement, snapshot and holding-upsert effects, including duplicate-file refresh parity | Shared contracts |
 | Sun Life adapters | Statement/history, snapshot and valuation-date holding-replacement effects and duplicate behavior parity | Shared contracts |

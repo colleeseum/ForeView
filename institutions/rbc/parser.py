@@ -12,90 +12,13 @@ import pdfplumber
 
 from domain.deposit_statement_summary import DepositStatementSummary
 from domain.money import from_cents, to_cents
+from institutions.rbc.gic_history_parser import (
+    parse_gic_transaction_history as parse_gic_transaction_history,
+)
 
 
 def _money(value: object) -> float:
     return float(str(value).replace(",", ""))
-
-
-def parse_gic_transaction_history(
-    page_texts: Iterable[str], filename: str = "statement.pdf"
-) -> dict[str, object]:
-    """Parse RBC Online Banking transaction history for one GIC."""
-    text = "\n".join(page_texts).replace("\xa0", " ")
-    account_match = re.search(r"Account Transaction History.*?(TFSA|RESP)\.\.\s*(\d+)", text, re.S)
-    if not account_match or "RBC Savings Deposit" not in text:
-        raise ValueError(f"{filename} does not look like an RBC GIC transaction history")
-    gic_section = text.split("RBC Savings Deposit", 1)[0]
-    savings_section = text.split("RBC Savings Deposit", 1)[1]
-    title_match = re.search(r"\n([^\n]+#\d+)\s*\nTotal\s*\nDate Description Value", gic_section)
-    if not title_match:
-        raise ValueError(f"Could not read the RBC GIC section in {filename}")
-    date_pattern = re.compile(
-        r"^(\d{1,2} [A-Z][a-z]{2} \d{4})\s+(.+?)\s+([\d,]+\.\d{2})(?:\s+([\d,]+\.\d{2}))?$"
-    )
-    rows: list[dict[str, object]] = []
-    savings_rows: list[dict[str, object]] = []
-    closing_value = None
-    closing_date = None
-    for line in gic_section.splitlines():
-        match = date_pattern.match(line.strip())
-        if not match:
-            continue
-        transaction_date = datetime.strptime(match.group(1), "%d %b %Y").date().isoformat()
-        description = match.group(2).strip()
-        amount = _money(match.group(3))
-        balance = _money(match.group(4)) if match.group(4) else None
-        if description == "Closing Balance":
-            closing_value, closing_date = balance or amount, transaction_date
-            continue
-        if description == "Opening Balance":
-            continue
-        transaction_type = "transfer" if "Maturity Value Reinvested" in description else "interest"
-        rows.append(
-            {
-                "date": transaction_date,
-                "amount": amount,
-                "balance": balance,
-                "description": description,
-                "category": "Transfer" if transaction_type == "transfer" else "Interest",
-                "transaction_type": transaction_type,
-            }
-        )
-    if closing_value is None or not rows:
-        raise ValueError(f"Could not read RBC GIC transactions in {filename}")
-    savings_match = re.search(r"Closing Balance\s+([\d,]+\.\d{2})", savings_section)
-    for line in savings_section.splitlines():
-        match = date_pattern.match(line.strip())
-        if not match or match.group(2) in {"Opening Balance", "Closing Balance"}:
-            continue
-        transaction_date = datetime.strptime(match.group(1), "%d %b %Y").date().isoformat()
-        description = match.group(2).strip()
-        amount = _money(match.group(3))
-        balance = _money(match.group(4)) if match.group(4) else None
-        savings_rows.append(
-            {
-                "date": transaction_date,
-                "amount": amount,
-                "balance": balance,
-                "description": description,
-                "category": "Interest",
-                "transaction_type": "interest",
-            }
-        )
-    certificate_match = re.search(r"#(\d+)", title_match.group(1))
-    return {
-        "account_type": account_match.group(1).lower(),
-        "account_number": account_match.group(2),
-        "certificate": certificate_match.group(1) if certificate_match else None,
-        "gic_name": title_match.group(1).strip(),
-        "redeemable": "redeemable" in title_match.group(1).lower(),
-        "closing_value": closing_value,
-        "statement_date": closing_date,
-        "savings_closing": _money(savings_match.group(1)) if savings_match else None,
-        "savings_rows": savings_rows,
-        "rows": rows,
-    }
 
 
 def parse_deposit_statement_text(text: str, filename: str = "statement.pdf") -> dict[str, object]:

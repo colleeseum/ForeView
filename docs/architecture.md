@@ -284,6 +284,13 @@ and legacy raw-row fields for provenance. It is available for explicit-account
 analysis. When both the statement and the selected account have numbers, the
 analysis compares their digits. The parser is outside automatic PDF detection.
 
+`RbcGicHistoryParser` captures the original TFSA or RESP GIC history, account and
+certificate identity, closing amounts and ordered activity for the GIC and its
+savings account. Both sources share one parser with the direct import adapter.
+The evidence retains printed cents including an explicit zero, while the legacy
+adapter supplies the existing dollar fields. Destination-account resolution and
+ordered ownership and snapshot effects are separate from this evidence.
+
 The detailed provider contract and extension procedure are maintained in
 `institutions/README.md`.
 

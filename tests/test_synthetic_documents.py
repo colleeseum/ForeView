@@ -1,13 +1,16 @@
 # SPDX-FileCopyrightText: 2026 Mindstep Corporation
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
+import json
 import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
 
 from devtools.synthetic.synthetic_documents import SYNTHETIC_NOTICE, create_synthetic_fixture_set
+from ingestion.parsing.import_source import ImportSource
 from institution_support.document_detection import detect_importer
+from institutions.rbc.gic_history_parser import RbcGicHistoryParser
 from tests.support import (
     add_balance_snapshot,
     create_account,
@@ -152,6 +155,71 @@ class SyntheticDocumentIntegrationTests(unittest.TestCase):
             (parent,),
         ).fetchone()
         self.assertIsNotNone(child)
+
+    def test_rbc_tfsa_gic_history_evidence_matches_direct_import(self):
+        self._check_gic_history_evidence("rbc_gic_pdf", "tfsa")
+
+    def test_rbc_resp_gic_history_evidence_matches_direct_import(self):
+        self._check_gic_history_evidence("rbc_resp_pdf", "resp")
+
+    def _check_gic_history_evidence(self, key, account_type):
+        parser = RbcGicHistoryParser()
+        path = self.fixtures[key]
+        source = ImportSource(path.name, path.read_bytes())
+        before = tuple(self.connection.iterdump())
+        parsed = parser.parse(source)
+        self.assertEqual(tuple(self.connection.iterdump()), before)
+        self.assertIs(parsed.source, source)
+        self.assertEqual(parsed.parser, parser.identity)
+        history = parsed.evidence
+        self.assertEqual(history.account_type, account_type)
+        self.assertEqual(history.account_number, "999888777")
+        self.assertEqual(history.certificate, "900000001")
+        self.assertEqual(history.statement_date, "2026-09-24")
+
+        detected, parent, result = self._auto_import(key)
+        rows = history.gic_rows + history.savings_rows
+        self.assertEqual(result["imported"], len(rows))
+        stored = self.connection.execute(
+            """SELECT r.row_number, t.transaction_date, t.amount_cents,
+                      t.balance_after_cents, t.description, t.category,
+                      t.transaction_type, r.raw_data, t.account_id
+               FROM raw_transactions r JOIN transactions t ON t.raw_transaction_id = r.id
+               WHERE r.batch_id = ? ORDER BY r.row_number""",
+            (result["batch_id"],),
+        ).fetchall()
+        child = stored[0]["account_id"]
+        self.assertNotEqual(child, parent)
+        for row, actual in zip(rows, stored, strict=True):
+            self.assertEqual(
+                tuple(actual)[:7],
+                (
+                    row.row_number,
+                    row.transaction_date,
+                    row.amount_cents,
+                    row.source_balance_cents,
+                    row.description,
+                    row.category,
+                    row.transaction_type,
+                ),
+            )
+            self.assertEqual(
+                json.loads(actual["raw_data"])["source"],
+                json.loads(row.raw_data)["source"],
+            )
+        self.assertEqual(stored[-1]["account_id"], parent)
+        self.assertEqual(
+            dict(
+                self.connection.execute(
+                    "SELECT account_id, amount_cents FROM balance_snapshots WHERE account_id IN (?, ?)",
+                    (parent, child),
+                )
+            ),
+            {child: history.closing_value_cents, parent: history.savings_closing_cents},
+        )
+        repeat = detected.importer(self.connection, parent, "renamed.pdf", source.content)
+        self.assertEqual(repeat["status"], "already_imported")
+        self.assertEqual(repeat["duplicates"], len(rows))
 
     def test_rbc_tfsa_statement_auto_creates_account_and_gic(self):
         detected, account, result = self._auto_import("rbc_tfsa_pdf")

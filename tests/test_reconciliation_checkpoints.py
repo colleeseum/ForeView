@@ -13,6 +13,7 @@ from pathlib import Path
 
 from flask import Flask
 
+from domain.deposit_statement_summary import DepositStatementSummary
 from domain.reconciliation_checkpoint import ReconciliationCheckpoint
 from domain.reconciliation_period import plan_checkpoint_reviews
 from infrastructure.runtime_config import RuntimeConfig
@@ -433,18 +434,17 @@ class ReconciliationCheckpointTests(unittest.TestCase):
         import_csv_transactions(
             self.connection, rbc, "rbc.csv", _csv("2026-03-03,Pay,500,\n", "2026-03-20,Fee,-5,\n")
         )
-        summary = {
-            "account_number": "12345-6789012",
-            "statement_start": "2026-03-01",
-            "statement_end": "2026-03-31",
-            "opening_balance": 100.0,
-            "closing_balance": 595.0,
-            "statement_deposits": 500.0,
-            "statement_withdrawals": 5.0,
-        }
-        with patch(
-            "institutions.rbc.document_importers.parse_rbc_statement_summary", return_value=summary
-        ):
+        summary = DepositStatementSummary(
+            account_number="12345-6789012",
+            statement_start="2026-03-01",
+            statement_end="2026-03-31",
+            opening_balance_cents=10_000,
+            closing_balance_cents=59_500,
+            statement_deposits_cents=50_000,
+            statement_withdrawals_cents=500,
+        )
+        with patch("institutions.rbc.document_importers.RbcDepositStatementParser.parse") as parse:
+            parse.return_value.summary = summary
             result = import_rbc_statement_pdf(self.connection, rbc, "march.pdf", b"statement")
 
         self.assertEqual(result["reconciliation_status"], "reconciled")

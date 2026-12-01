@@ -3,16 +3,13 @@
 
 from __future__ import annotations
 
-import io
 import re
 from datetime import datetime
 from decimal import Decimal
 
-import pdfplumber
-from pdfplumber.utils.exceptions import PdfminerException
-
 from domain.parsed_public_pension_statement import ParsedPublicPensionStatement
 from domain.validation_error import ValidationError
+from ingestion.pdf_document import read_pdf_page_texts
 
 
 class RetraiteQuebecStatementParser:
@@ -22,7 +19,7 @@ class RetraiteQuebecStatementParser:
     def detects(content: bytes) -> bool:
         try:
             text = RetraiteQuebecStatementParser._text(content)
-        except (OSError, ValueError, PdfminerException):
+        except ValueError:
             return False
         return "Statement of Participation" in text and "Québec Pension Plan" in text
 
@@ -83,8 +80,7 @@ class RetraiteQuebecStatementParser:
 
     @staticmethod
     def _text(content: bytes) -> str:
-        with pdfplumber.open(io.BytesIO(content)) as pdf:
-            return "\n".join((page.extract_text() or "") for page in pdf.pages)
+        return "\n".join(read_pdf_page_texts(content))
 
     @staticmethod
     def _required(text: str, pattern: str, label: str) -> str:

@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from domain.deposit_statement_summary import DepositStatementSummary
 from institution_support.document_detection import detect_importer
 from institutions.manulife.parser import parse_rrsp_statement
 from tests.support import (
@@ -386,18 +387,17 @@ Your plan assets are not locked in.
         )
         from unittest.mock import patch
 
-        summary = {
-            "account_number": "99999-7777777",
-            "statement_start": "2026-08-14",
-            "statement_end": "2026-09-14",
-            "opening_balance": 9541.20,
-            "closing_balance": 8205.69,
-            "statement_deposits": 48000.0,
-            "statement_withdrawals": 49335.51,
-        }
-        with patch(
-            "institutions.rbc.document_importers.parse_rbc_statement_summary", return_value=summary
-        ):
+        summary = DepositStatementSummary(
+            account_number="99999-7777777",
+            statement_start="2026-08-14",
+            statement_end="2026-09-14",
+            opening_balance_cents=954_120,
+            closing_balance_cents=820_569,
+            statement_deposits_cents=4_800_000,
+            statement_withdrawals_cents=4_933_551,
+        )
+        with patch("institutions.rbc.document_importers.RbcDepositStatementParser.parse") as parse:
+            parse.return_value.summary = summary
             result = import_rbc_statement_pdf(connection, account, "statement.pdf", b"pdf")
         self.assertEqual(result["reconciliation_status"], "reconciled")
         self.assertEqual(result["difference"], 0.0)

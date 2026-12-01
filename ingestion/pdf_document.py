@@ -33,3 +33,13 @@ def open_pdf(source: io.BytesIO) -> Any:
 def pdf_page_texts(pdf_opener: PdfOpener, content: bytes) -> list[str]:
     with pdf_opener(io.BytesIO(content)) as pdf:
         return [page.extract_text() or "" for page in pdf.pages]
+
+
+def read_pdf_page_texts(
+    content: bytes, *, error_message: str = "Could not read the statement PDF"
+) -> list[str]:
+    """Normalize PDF library failures across supported pdfplumber versions."""
+    try:
+        return pdf_page_texts(open_pdf, content)
+    except Exception as error:
+        raise ValueError(error_message) from error

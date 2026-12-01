@@ -12,6 +12,13 @@ from services.imports.revenu_quebec_notice_parser import RevenuQuebecNoticeParse
 
 
 class TaxNoticeParserTests(unittest.TestCase):
+    def test_unreadable_pdf_does_not_match_either_notice_parser(self) -> None:
+        for parser in (CraNoticeParser(), RevenuQuebecNoticeParser()):
+            with self.subTest(parser=type(parser).__name__):
+                self.assertFalse(parser.detects(b"unreadable PDF"))
+                with self.assertRaisesRegex(ValueError, "Could not read the statement PDF"):
+                    parser.parse(b"unreadable PDF")
+
     def test_cra_notice_extracts_assessment_and_next_year_rrsp_room(self) -> None:
         text = """Notice of assessment
 Net federal tax

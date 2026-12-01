@@ -3,17 +3,14 @@
 
 from __future__ import annotations
 
-import io
 import re
 from datetime import datetime
 from decimal import Decimal
 
-import pdfplumber
-from pdfplumber.utils.exceptions import PdfminerException
-
 from domain.parsed_tax_assessment import ParsedTaxAssessment
 from domain.parsed_tax_value import ParsedTaxValue
 from domain.validation_error import ValidationError
+from ingestion.pdf_document import read_pdf_page_texts
 
 
 class RevenuQuebecNoticeParser:
@@ -23,7 +20,7 @@ class RevenuQuebecNoticeParser:
     def detects(content: bytes) -> bool:
         try:
             text = RevenuQuebecNoticeParser._text(content)
-        except (OSError, ValueError, PdfminerException):
+        except ValueError:
             return False
         return "Notice of assessment" in text and "Revenu Québec" in text
 
@@ -124,8 +121,7 @@ class RevenuQuebecNoticeParser:
 
     @staticmethod
     def _text(content: bytes) -> str:
-        with pdfplumber.open(io.BytesIO(content)) as pdf:
-            return "\n".join((page.extract_text() or "") for page in pdf.pages)
+        return "\n".join(read_pdf_page_texts(content))
 
     @staticmethod
     def _required(text: str, pattern: str, label: str) -> str:

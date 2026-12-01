@@ -10,6 +10,9 @@ from datetime import date, datetime
 
 import pdfplumber
 
+from domain.deposit_statement_summary import DepositStatementSummary
+from domain.money import from_cents, to_cents
+
 
 def _money(value: object) -> float:
     return float(str(value).replace(",", ""))
@@ -96,7 +99,25 @@ def parse_gic_transaction_history(
 
 
 def parse_deposit_statement_text(text: str, filename: str = "statement.pdf") -> dict[str, object]:
-    """Extract stable summary fields from an RBC monthly deposit statement."""
+    """Expose the existing summary's numeric dollar fields for legacy callers."""
+    summary = parse_deposit_summary(text, filename)
+    deposits = summary.statement_deposits_cents
+    withdrawals = summary.statement_withdrawals_cents
+    return {
+        "account_number": summary.account_number,
+        "statement_start": summary.statement_start,
+        "statement_end": summary.statement_end,
+        "opening_balance": float(from_cents(summary.opening_balance_cents)),
+        "closing_balance": float(from_cents(summary.closing_balance_cents)),
+        "statement_deposits": float(from_cents(deposits)) if deposits is not None else None,
+        "statement_withdrawals": float(from_cents(withdrawals))
+        if withdrawals is not None
+        else None,
+    }
+
+
+def parse_deposit_summary(text: str, filename: str) -> DepositStatementSummary:
+    """Extract the supported statement layouts with cent-exact printed amounts."""
     text = text.replace("\xa0", " ")
     english = "Personal Deposit Account" in text and "Account Summary" in text
     french = "Compte de dépôt de particulier" in text and "Sommaire du compte" in text
@@ -126,8 +147,8 @@ def parse_deposit_statement_text(text: str, filename: str = "statement.pdf") -> 
                     continue
             raise ValueError(f"Unsupported RBC statement date: {value}")
 
-        def amount(match: re.Match[str], group: int = 1) -> float:
-            return _money(match.group(group))
+        def amount_cents(match: re.Match[str], group: int = 1) -> int:
+            return to_cents(match.group(group).replace(",", ""))
 
     else:
         period = re.search(
@@ -159,26 +180,29 @@ def parse_deposit_statement_text(text: str, filename: str = "statement.pdf") -> 
 
         def parse_date(value: str) -> str:
             day, month, year = value.split()
-            return (
-                datetime.strptime(f"{day} {french_months[month.lower()]} {year}", "%d %B %Y")
-                .date()
-                .isoformat()
-            )
+            english_month = french_months.get(month.lower())
+            if english_month is None:
+                raise ValueError(f"Unsupported RBC statement date: {value}")
+            return datetime.strptime(f"{day} {english_month} {year}", "%d %B %Y").date().isoformat()
 
-        def amount(match: re.Match[str], group: int = 1) -> float:
-            return float(match.group(group).replace(" ", "").replace(",", "."))
+        def amount_cents(match: re.Match[str], group: int = 1) -> int:
+            return to_cents(match.group(group).replace(" ", "").replace(",", "."))
 
     if not period or not account_match or not opening or not closing:
         raise ValueError(f"Could not read the RBC statement summary in {filename}")
-    return {
-        "account_number": f"{account_match.group(1)}-{account_match.group(2)}",
-        "statement_start": parse_date(period.group(1)),
-        "statement_end": parse_date(period.group(2)),
-        "opening_balance": amount(opening),
-        "closing_balance": amount(closing),
-        "statement_deposits": amount(totals) if totals else None,
-        "statement_withdrawals": amount(totals, 2) if totals else None,
-    }
+    start = parse_date(period.group(1))
+    end = parse_date(period.group(2))
+    if start > end:
+        raise ValueError(f"RBC statement period ends before it starts in {filename}")
+    return DepositStatementSummary(
+        account_number=f"{account_match.group(1)}-{account_match.group(2)}",
+        statement_start=start,
+        statement_end=end,
+        opening_balance_cents=amount_cents(opening),
+        closing_balance_cents=amount_cents(closing),
+        statement_deposits_cents=amount_cents(totals) if totals else None,
+        statement_withdrawals_cents=amount_cents(totals, 2) if totals else None,
+    )
 
 
 _FRENCH_MONTHS = {

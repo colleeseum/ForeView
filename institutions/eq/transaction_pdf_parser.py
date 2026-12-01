@@ -5,15 +5,13 @@ from __future__ import annotations
 
 import json
 
-from pdfplumber.utils.exceptions import PdfminerException
-
 from domain.money import to_cents
 from ingestion.parsing.import_source import ImportSource
 from ingestion.parsing.parse_context import ParseContext
 from ingestion.parsing.parsed_transaction import ParsedTransaction
 from ingestion.parsing.parsed_transaction_document import ParsedTransactionDocument
 from ingestion.parsing.parser_identity import ParserIdentity
-from ingestion.pdf_document import open_pdf, pdf_page_texts
+from ingestion.pdf_document import read_pdf_page_texts
 from institutions.eq.parser import parse_eq_statement_rows
 from institutions.eq.raw_sources import EQ_PDF
 
@@ -26,10 +24,7 @@ class EqTransactionPdfParser:
     def parse(
         self, source: ImportSource, *, context: ParseContext
     ) -> ParsedTransactionDocument | None:
-        try:
-            pages = pdf_page_texts(open_pdf, source.content)
-        except PdfminerException as error:
-            raise ValueError("Could not read the statement PDF") from error
+        pages = read_pdf_page_texts(source.content)
         statement = parse_eq_statement_rows(pages, source.filename)
         if statement is None:
             return None

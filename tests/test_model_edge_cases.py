@@ -7,6 +7,7 @@ import unittest
 from contextlib import closing
 from unittest.mock import patch
 
+from domain.deposit_statement_summary import DepositStatementSummary
 from tests.support import (
     account_category_totals,
     account_summary,
@@ -444,18 +445,17 @@ Solde de clôture 8 205,69 $
             "activity.csv",
             b"Date,Amount,Description\n2026-08-20,25,Deposit\n",
         )
-        summary = {
-            "account_number": "99999-7777777",
-            "statement_start": "2026-08-14",
-            "statement_end": "2026-09-14",
-            "opening_balance": 100.0,
-            "closing_balance": 125.0,
-            "statement_deposits": 25.0,
-            "statement_withdrawals": 0.0,
-        }
-        with patch(
-            "institutions.rbc.document_importers.parse_rbc_statement_summary", return_value=summary
-        ):
+        summary = DepositStatementSummary(
+            account_number="99999-7777777",
+            statement_start="2026-08-14",
+            statement_end="2026-09-14",
+            opening_balance_cents=10_000,
+            closing_balance_cents=12_500,
+            statement_deposits_cents=2_500,
+            statement_withdrawals_cents=0,
+        )
+        with patch("institutions.rbc.document_importers.RbcDepositStatementParser.parse") as parse:
+            parse.return_value.summary = summary
             first = import_rbc_statement_pdf(
                 self.connection, account, "statement.pdf", b"same-statement"
             )

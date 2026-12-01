@@ -134,7 +134,12 @@ for provider, parser in provider_bindings:
     assert provider.parser.__func__ is parser.parse
     assert provider.detects is parser.detects
     sentinel = RuntimeError("canonical parser patch")
-    with patch.object(importlib.import_module(parser.__module__).pdfplumber, "open", side_effect=sentinel) as reader:
+    parser_module = importlib.import_module(parser.__module__)
+    if parser is UFileTaxReturnParser:
+        read_target, read_name = parser_module.pdfplumber, "open"
+    else:
+        read_target, read_name = parser_module, "read_pdf_page_texts"
+    with patch.object(read_target, read_name, side_effect=sentinel) as reader:
         try:
             provider.parser(b"synthetic")
         except RuntimeError as error:

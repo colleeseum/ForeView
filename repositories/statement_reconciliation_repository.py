@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from domain.money import from_cents, optional_cents
+from domain.money import MoneyInput, optional_cents, optional_storage_decimal
 from domain.statement_reconciliation import StatementReconciliation
 
 
@@ -22,13 +22,13 @@ class StatementReconciliationRepository:
         statement_start: str,
         statement_end: str,
         *,
-        opening_balance: float | None,
-        closing_balance: float | None,
-        statement_deposits: float | None,
-        statement_withdrawals: float | None,
+        opening_balance: MoneyInput | None,
+        closing_balance: MoneyInput | None,
+        statement_deposits: MoneyInput | None,
+        statement_withdrawals: MoneyInput | None,
         csv_transaction_count: int,
-        csv_net_change: float | None,
-        difference: float | None,
+        csv_net_change: MoneyInput | None,
+        difference: MoneyInput | None,
         status: str,
     ) -> StatementReconciliation:
         cursor = self._connection.execute(
@@ -46,18 +46,18 @@ class StatementReconciliationRepository:
                 import_batch_id,
                 statement_start,
                 statement_end,
-                opening_balance,
-                closing_balance,
-                statement_deposits,
-                statement_withdrawals,
+                optional_storage_decimal(opening_balance),
+                optional_storage_decimal(closing_balance),
+                optional_storage_decimal(statement_deposits),
+                optional_storage_decimal(statement_withdrawals),
                 optional_cents(opening_balance),
                 optional_cents(closing_balance),
                 optional_cents(statement_deposits),
                 optional_cents(statement_withdrawals),
                 csv_transaction_count,
-                csv_net_change,
+                optional_storage_decimal(csv_net_change),
                 optional_cents(csv_net_change),
-                difference,
+                optional_storage_decimal(difference),
                 optional_cents(difference),
                 status,
             ),
@@ -109,13 +109,13 @@ class StatementReconciliationRepository:
             import_batch_id=import_batch_id,
             statement_start=str(row[3]),
             statement_end=str(row[4]),
-            opening_balance=StatementReconciliationRepository._optional_money(row[5]),
-            closing_balance=StatementReconciliationRepository._optional_money(row[6]),
-            statement_deposits=StatementReconciliationRepository._optional_money(row[7]),
-            statement_withdrawals=StatementReconciliationRepository._optional_money(row[8]),
+            opening_balance_cents=StatementReconciliationRepository._optional_cents(row[5]),
+            closing_balance_cents=StatementReconciliationRepository._optional_cents(row[6]),
+            statement_deposits_cents=StatementReconciliationRepository._optional_cents(row[7]),
+            statement_withdrawals_cents=StatementReconciliationRepository._optional_cents(row[8]),
             csv_transaction_count=csv_transaction_count,
-            csv_net_change=StatementReconciliationRepository._optional_money(row[10]),
-            difference=StatementReconciliationRepository._optional_money(row[11]),
+            csv_net_change_cents=StatementReconciliationRepository._optional_cents(row[10]),
+            difference_cents=StatementReconciliationRepository._optional_cents(row[11]),
             status=str(row[12]),
             created_at=str(row[13]),
         )
@@ -123,17 +123,11 @@ class StatementReconciliationRepository:
     @staticmethod
     def _required_int(value: object) -> int:
         if not isinstance(value, int):
-            raise TypeError("Statement reconciliation identifiers and count must be integers")
+            raise TypeError(
+                "Statement reconciliation identifiers, counts and cents must be integers"
+            )
         return value
 
-    @staticmethod
-    def _optional_float(value: object) -> float | None:
-        if value is None:
-            return None
-        if not isinstance(value, (int, float, str)):
-            raise TypeError("Statement reconciliation numeric value has an invalid type")
-        return float(value)
-
-    @staticmethod
-    def _optional_money(value: object) -> float | None:
-        return None if value is None else float(from_cents(value))
+    @classmethod
+    def _optional_cents(cls, value: object) -> int | None:
+        return None if value is None else cls._required_int(value)

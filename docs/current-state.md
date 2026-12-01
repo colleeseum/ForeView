@@ -32,8 +32,11 @@ stored batch provenance and repeats within the selection. IMP-01H (#168) extends
 that analysis to EQ Bank monthly PDFs for a selected existing account, including
 selections that mix CSV and EQ. The PDF adapter preserves printed balances and
 page/line evidence. The current direct importer and PDF auto-detection retain
-their existing behavior. Other provider PDF effects, signed confirmation and
-browser delivery remain subsequent work.
+their existing behavior. IMP-01I (#170) extracts immutable RBC deposit statement
+summaries from the supported English and French PDF layouts. The direct importer
+uses that evidence and the shared cent-exact comparison for reconciliation.
+Ordered RBC deposit effects (#171), other provider PDF effects, signed confirmation
+and browser delivery remain subsequent work.
 
 Import matching now bounds lazy duplicate queries to the account ledger's starting
 transaction ID. This prevents mixed printed-balance/missing-balance rows in one

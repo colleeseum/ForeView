@@ -240,6 +240,8 @@ repair, and optional live connection routes.
 `ingestion/` provides institution-neutral PDF and CSV handling, raw source retention, transaction
 matching, deduplication, row writing, and reconciled-period guards. Institution parsers normalize
 input; institution import services persist through repositories.
+The shared PDF reader turns library failures into input errors at the extraction
+boundary. Parsers that use it need no version-specific pdfplumber exception imports.
 
 `ingestion/parsing/` defines the new pure transaction-parser boundary independently
 of the existing writing importers. Frozen source/context/identity values and an
@@ -380,6 +382,14 @@ The reconciliation service passes active checkpoints and ledger amounts in cents
 counts and totals and returns checkpoint IDs and cent differences. The service
 persists those decisions, while a preview caller can use the same calculation over
 proposed ledger rows. Public reconciliation amounts retain their numeric dollar format.
+
+RBC deposit statements supply an account number, inclusive period, reported balances
+and optional deposit and withdrawal totals. Their parser preserves those facts
+in cents with the original PDF identity. The direct importer combines the parsed
+summary with exact ledger totals and accepts a difference of at most one cent
+when the period contains transactions. A stored repeat refreshes the reconciliation's
+account from its saved closing cents. Snapshot provenance includes the submitted
+filename, so a renamed repeat can add an observation for the same date.
 Each occurrence matcher captures the starting account transaction ID, so lazy
 queries for later identity variants cannot match rows inserted earlier in the same
 file. Subsequent files get a fresh boundary that includes prior committed rows.

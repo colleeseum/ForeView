@@ -98,7 +98,8 @@ invalidates the preview and recomputes the entire ordered selection. Confirmatio
 must execute that same effect sequence within its single transaction.
 
 An exact-file duplicate is not automatically a no-op: Manulife can refresh holdings
-and the RBC deposit duplicate path can refresh reconciliation/balances. Enumerate
+and an RBC deposit repeat can refresh the saved reconciliation's closing snapshot
+and running balances. Enumerate
 those effects and their stored target account explicitly rather than hiding them
 behind a duplicate count. A duplicate file with no effects remains a no-op. Read-only
 analysis must model each provider's existing duplicate behavior without performing it.
@@ -244,7 +245,8 @@ auto-detection does not include this fallback.
 | Shared checkpoint recheck (#164) | Compare period totals and counts in cents and reuse the result in confirmed imports | CSV transaction analysis |
 | CSV cumulative effects (#166) | Ordered effects for a CSV selection on one existing account, including balance/checkpoint changes and a starting-state fingerprint | CSV transaction analysis, shared balance calculation, and shared checkpoint recheck |
 | EQ adapter (#168) | Pure EQ PDF proposal and existing import parity, including ordered CSV/EQ selections and the explicit-account fallback | CSV cumulative effects |
-| RBC deposit adapter | Pure deposit proposal, balance/reconciliation effects and parity | Shared contracts |
+| RBC deposit evidence and comparison (#170) | Pure bilingual statement evidence and the same cent-exact calculation for direct reconciliation and later preview | Shared contracts |
+| RBC deposit effects (#171) | Ordered deposit proposals including snapshots, reconciliation, checkpoint and balance effects for new and repeated files | RBC deposit evidence and ordered transaction analysis |
 | RBC investment adapters | GIC, RESP and TFSA proposals including child accounts, copied ownership and snapshot semantics; split further if necessary | Shared contracts |
 | Achieva adapter | Complete term-deposit, copied-ownership and account-metadata effects and parity | Shared contracts |
 | Manulife adapter | Complete RRSP statement, snapshot and holding-upsert effects, including duplicate-file refresh parity | Shared contracts |

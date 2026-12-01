@@ -11,6 +11,12 @@ from services.imports.retraite_quebec_statement_parser import RetraiteQuebecStat
 
 
 class RetraiteQuebecStatementParserTests(unittest.TestCase):
+    def test_unreadable_pdf_does_not_match_participation_statement(self) -> None:
+        parser = RetraiteQuebecStatementParser()
+        self.assertFalse(parser.detects(b"unreadable PDF"))
+        with self.assertRaisesRegex(ValueError, "Could not read the statement PDF"):
+            parser.parse(b"unreadable PDF")
+
     def test_extracts_combined_earnings_estimates_and_limitation(self) -> None:
         text = """Québec Pension Plan
 Statement of Participation

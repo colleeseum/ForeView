@@ -28,6 +28,7 @@ from institutions.rbc.parser import (
 )
 
 from .deposit_import_service import RbcDepositImportService
+from .deposit_statement_parser import RbcDepositStatementParser
 from .document_inspector import RbcDocumentInspector
 from .gic_history_import_service import RbcGicHistoryImportService
 from .tfsa_import_service import RbcTfsaImportService
@@ -139,9 +140,9 @@ def import_rbc_statement_pdf(
 ) -> dict[str, int | float | str | None]:
     # Reconciles a statement against existing activity; it adds no transactions, so
     # allow_reconciled has no effect.
-    return RbcDepositImportService(connection, parser=parse_rbc_statement_summary).import_statement(
-        account_id, filename, content
-    )
+    return RbcDepositImportService(
+        connection, parser=RbcDepositStatementParser().parse
+    ).import_statement(account_id, filename, content)
 
 
 def gic_history_account_number(content: bytes, filename: str) -> str:

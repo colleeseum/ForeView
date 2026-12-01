@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True, slots=True)
-class CsvLedgerRow:
+class TransactionAnalysisLedgerRow:
     """Stored matching facts with authoritative integer-cent money."""
 
     id: int

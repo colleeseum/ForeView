@@ -5,12 +5,12 @@ from dataclasses import dataclass, field
 
 from domain.account import Account
 from domain.import_batch import ImportBatch
-from ingestion.analysis.csv_row_analysis import CsvRowAnalysis
+from ingestion.analysis.transaction_row_analysis import TransactionRowAnalysis
 from ingestion.parsing.parsed_transaction_document import ParsedTransactionDocument
 
 
 @dataclass(frozen=True, slots=True)
-class CsvDocumentAnalysis:
+class TransactionDocumentAnalysis:
     """Read-only transaction decisions, not a complete effect proposal or write approval.
 
     An exact-file match retains its original batch/account provenance. Its rows
@@ -20,7 +20,7 @@ class CsvDocumentAnalysis:
     document: ParsedTransactionDocument = field(repr=False)
     account: Account = field(repr=False)
     existing_batch: ImportBatch | None = field(repr=False)
-    rows: tuple[CsvRowAnalysis, ...] = field(repr=False)
+    rows: tuple[TransactionRowAnalysis, ...] = field(repr=False)
     locked_through: str | None
 
     @property

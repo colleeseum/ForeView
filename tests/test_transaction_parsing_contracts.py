@@ -175,7 +175,13 @@ def test_document_owns_an_immutable_row_sequence_without_deduplication():
 
 @pytest.mark.parametrize(
     "changes",
-    [{"source": b""}, {"parser": "csv"}, {"rows": ({},)}, {"account_number": []}],
+    [
+        {"source": b""},
+        {"parser": "csv"},
+        {"rows": ({},)},
+        {"account_number": []},
+        {"allow_missing_selected_account_number": "false"},
+    ],
 )
 def test_document_rejects_untyped_or_mutable_nested_values(changes):
     with pytest.raises(TypeError):

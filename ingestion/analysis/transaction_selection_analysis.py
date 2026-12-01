@@ -3,12 +3,12 @@
 
 from dataclasses import dataclass, field
 
-from ingestion.analysis.csv_file_effects import CsvFileEffects
+from ingestion.analysis.transaction_file_effects import TransactionFileEffects
 
 
 @dataclass(frozen=True, slots=True)
-class CsvSelectionAnalysis:
+class TransactionSelectionAnalysis:
     """Ordered effects with a fingerprint of the committed analysis inputs."""
 
     state_fingerprint: str
-    files: tuple[CsvFileEffects, ...] = field(repr=False)
+    files: tuple[TransactionFileEffects, ...] = field(repr=False)

@@ -225,6 +225,16 @@ are local to the proposal. The state fingerprint describes the committed startin
 facts for the selected account and file hashes. Confirmation must bind the
 ordered proposal and its fingerprint together.
 
+IMP-01H (#168) extends the same ordered analysis to EQ monthly PDFs for an
+explicitly selected existing account. The adapter shares the EQ layout parser,
+normalizes the printed amounts to cents and retains page/line evidence in the
+legacy raw-row shape. Check the account digits when both sides supply a number.
+On a new file hash, the proposal retains the evidence for overlapping rows too,
+because the EQ writer stores those raw rows without inserting duplicate
+transactions. Exact-file repeats retain the first batch's imported row count
+and can still trigger a balance rebuild through the shared analysis. PDF
+auto-detection does not include this fallback.
+
 | Batch | Independently reviewable outcome | Dependency |
 | --- | --- | --- |
 | Shared parsing contracts (#152) | Immutable source/context/parser identity and ordered transaction evidence; no persistence or UI | Reviewed #150 design |
@@ -233,7 +243,7 @@ ordered proposal and its fingerprint together.
 | Shared balance calculation (#158) | Calculate running balance updates from ordered, eligible ledger rows in cents and reuse the calculation in the existing rebuild | CSV transaction analysis |
 | Shared checkpoint recheck (#164) | Compare period totals and counts in cents and reuse the result in confirmed imports | CSV transaction analysis |
 | CSV cumulative effects (#166) | Ordered effects for a CSV selection on one existing account, including balance/checkpoint changes and a starting-state fingerprint | CSV transaction analysis, shared balance calculation, and shared checkpoint recheck |
-| EQ adapter | Pure EQ PDF proposal and existing import parity, preserving the legacy explicit-account fallback | Shared contracts |
+| EQ adapter (#168) | Pure EQ PDF proposal and existing import parity, including ordered CSV/EQ selections and the explicit-account fallback | CSV cumulative effects |
 | RBC deposit adapter | Pure deposit proposal, balance/reconciliation effects and parity | Shared contracts |
 | RBC investment adapters | GIC, RESP and TFSA proposals including child accounts, copied ownership and snapshot semantics; split further if necessary | Shared contracts |
 | Achieva adapter | Complete term-deposit, copied-ownership and account-metadata effects and parity | Shared contracts |

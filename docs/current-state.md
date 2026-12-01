@@ -28,8 +28,12 @@ and net change in exact cents and predicts which checkpoints need review.
 IMP-01G (#166) analyses ordered CSV selections for one existing account, carrying
 each file's proposed transactions, running balances and checkpoint changes forward
 in memory. The result fingerprints the committed starting state and records both
-stored batch provenance and repeats within the selection. Provider PDF effects,
-signed confirmation and browser delivery remain subsequent work.
+stored batch provenance and repeats within the selection. IMP-01H (#168) extends
+that analysis to EQ Bank monthly PDFs for a selected existing account, including
+selections that mix CSV and EQ. The PDF adapter preserves printed balances and
+page/line evidence. The current direct importer and PDF auto-detection retain
+their existing behavior. Other provider PDF effects, signed confirmation and
+browser delivery remain subsequent work.
 
 Import matching now bounds lazy duplicate queries to the account ledger's starting
 transaction ID. This prevents mixed printed-balance/missing-balance rows in one

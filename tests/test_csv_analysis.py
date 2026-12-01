@@ -15,12 +15,12 @@ from ingestion.parsing.parse_context import ParseContext
 from institution_support.registry import institution_registry
 from repositories.account_repository import AccountRepository
 from repositories.balance_snapshot_repository import BalanceSnapshotRepository
-from repositories.csv_analysis_repository import CsvAnalysisRepository
 from repositories.import_batch_repository import ImportBatchRepository
 from repositories.reconciliation_checkpoint_repository import ReconciliationCheckpointRepository
+from repositories.transaction_analysis_repository import TransactionAnalysisRepository
 from repositories.transaction_repository import TransactionRepository
-from services.imports.csv_analysis_service import CsvAnalysisService
 from services.imports.csv_import_service import CsvImportService
+from services.imports.transaction_analysis_service import TransactionAnalysisService
 from services.transactions.transaction_service import TransactionService
 from tests.support import create_account, ensure_domain_schema
 
@@ -54,7 +54,9 @@ def analyse(model, parsed):
     database, account = model
     before = dump(database)
     try:
-        return CsvAnalysisService(CsvAnalysisRepository(database)).analyse(account, parsed)
+        return TransactionAnalysisService(TransactionAnalysisRepository(database)).analyse(
+            account, parsed
+        )
     finally:
         assert dump(database) == before
 
@@ -63,9 +65,9 @@ def analyse_selection(model, *documents):
     database, account = model
     before = dump(database)
     try:
-        return CsvAnalysisService(CsvAnalysisRepository(database)).analyse_selection(
-            account, documents
-        )
+        return TransactionAnalysisService(
+            TransactionAnalysisRepository(database)
+        ).analyse_selection(account, documents)
     finally:
         assert dump(database) == before
 
@@ -338,7 +340,7 @@ def test_unknown_account_is_rejected_and_missing_database_is_not_created(model, 
         analyse((database, 99999), document("2026-01-20,1,Credit"))
     absent = tmp_path / "absent.sqlite3"
     with pytest.raises(sqlite3.OperationalError):
-        CsvAnalysisRepository(absent).read(1, "missing")
+        TransactionAnalysisRepository(absent).read(1, "missing")
     assert not absent.exists()
 
 
@@ -367,9 +369,9 @@ def test_snapshot_connection_is_read_only_and_closed_even_on_errors(model, monke
         return connection
 
     monkeypatch.setattr(sqlite3, "connect", connect)
-    CsvAnalysisRepository(database).read(account, "missing")
+    TransactionAnalysisRepository(database).read(account, "missing")
     with pytest.raises(ValidationError):
-        CsvAnalysisRepository(database).read(99999, "missing")
+        TransactionAnalysisRepository(database).read(99999, "missing")
     for connection in connections:
         with pytest.raises(sqlite3.ProgrammingError, match="closed"):
             connection.execute("SELECT 1")
@@ -395,7 +397,7 @@ def test_account_batch_ledger_and_checkpoints_share_one_read_snapshot(model, mon
         return result
 
     monkeypatch.setattr(AccountRepository, "get", read_then_change)
-    repository = CsvAnalysisRepository(database)
+    repository = TransactionAnalysisRepository(database)
     file_hash = parsed.source.content_hash
     if ordered:
         state = repository.read_selection(account, (file_hash,), institution_registry())

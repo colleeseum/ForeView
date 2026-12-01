@@ -17,12 +17,16 @@ class ParsedTransactionDocument:
     Repeated rows remain separate occurrences. Empty rows mean no transactions,
     not a zero balance. Provider-specific non-transaction evidence needs additional
     typed contracts before any such provider can participate in confirmation.
+    When a document supplies an account number, analysis normally requires matching
+    digits on the selected account. Explicit-account formats can allow a missing
+    stored number while still checking any populated number.
     """
 
     source: ImportSource = field(repr=False)
     parser: ParserIdentity
     rows: tuple[ParsedTransaction, ...] = field(repr=False)
     account_number: str | None = field(default=None, repr=False)
+    allow_missing_selected_account_number: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.source, ImportSource) or not isinstance(self.parser, ParserIdentity):
@@ -33,3 +37,5 @@ class ParsedTransactionDocument:
         object.__setattr__(self, "rows", rows)
         if self.account_number is not None and not isinstance(self.account_number, str):
             raise TypeError("Parsed account number must be text or None")
+        if type(self.allow_missing_selected_account_number) is not bool:
+            raise TypeError("Missing selected account number policy must be boolean")

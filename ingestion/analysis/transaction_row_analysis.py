@@ -7,7 +7,7 @@ from ingestion.parsing.parsed_transaction import ParsedTransaction
 
 
 @dataclass(frozen=True, slots=True)
-class CsvRowAnalysis:
+class TransactionRowAnalysis:
     """One source occurrence's matching and locked-period decision."""
 
     row: ParsedTransaction = field(repr=False)

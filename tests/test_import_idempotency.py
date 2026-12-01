@@ -13,20 +13,29 @@ from pathlib import Path
 
 import pytest
 
-from devtools.synthetic.synthetic_documents import create_synthetic_fixture_set
+from devtools.synthetic.synthetic_documents import (
+    create_synthetic_eq_statement,
+    create_synthetic_fixture_set,
+)
 from domain.money import optional_cents, to_cents
+from domain.reconciliation_checkpoint import ReconciliationCheckpoint
 from infrastructure.runtime_config import RuntimeConfig
 from ingestion.parsing.generic_csv_parser import GenericCsvParser
 from ingestion.parsing.import_source import ImportSource
 from ingestion.parsing.parse_context import ParseContext
 from institution_support.document_detection import detect_importer
+from institutions.eq.transaction_pdf_parser import EqTransactionPdfParser
 from institutions.questrade.sync import sync_questrade_connection
 from institutions.rbc.transaction_csv_parser import RbcTransactionCsvParser
-from repositories.csv_analysis_repository import CsvAnalysisRepository
+from repositories.balance_snapshot_repository import BalanceSnapshotRepository
 from repositories.questrade_authorization_repository import QuestradeAuthorizationRepository
+from repositories.raw_transaction_repository import RawTransactionRepository
+from repositories.reconciliation_checkpoint_repository import ReconciliationCheckpointRepository
+from repositories.transaction_analysis_repository import TransactionAnalysisRepository
 from repositories.transaction_repository import TransactionRepository
-from services.imports.csv_analysis_service import CsvAnalysisService
 from services.imports.csv_import_service import CsvImportService
+from services.imports.transaction_analysis_service import TransactionAnalysisService
+from services.transactions.transaction_service import TransactionService
 from tests.support import (
     create_account,
     create_person,
@@ -77,7 +86,7 @@ def test_immutable_csv_parsing_is_read_only_and_matches_current_import(tmp_path,
     finally:
         readonly.close()
     assert document is not None
-    analysis_service = CsvAnalysisService(CsvAnalysisRepository(database))
+    analysis_service = TransactionAnalysisService(TransactionAnalysisRepository(database))
     with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as reader:
         dump_before_analysis = tuple(reader.iterdump())
     analysis = analysis_service.analyse(account, document)
@@ -118,6 +127,106 @@ def test_immutable_csv_parsing_is_read_only_and_matches_current_import(tmp_path,
     assert repeated.duplicate_count == 2 and repeated.new_count == 0
 
 
+def test_csv_followed_by_eq_statement_proposes_the_same_effects_as_import(tmp_path):
+    database = tmp_path / "eq-preview.sqlite3"
+    with closing(sqlite3.connect(database)) as connection, connection:
+        ensure_domain_schema(connection)
+        account = create_account(
+            connection,
+            "Synthetic EQ",
+            "non_registered",
+            account_number="999-888-777",
+            institution="EQ",
+        )
+        BalanceSnapshotRepository(connection).add(account, "2026-01-31", 1100)
+        locked = ReconciliationCheckpointRepository(connection).create(
+            account,
+            period_start=None,
+            reconciled_through="2026-01-31",
+            closing_balance=0,
+            net_change=0,
+            transaction_count=0,
+            source="synthetic",
+        )
+
+    context = ParseContext("EQ", "999-888-777")
+    csv = GenericCsvParser().parse(
+        ImportSource(
+            "synthetic.csv", b"Date,Amount,Description\n2026-01-12,100,Synthetic deposit\n"
+        ),
+        context=context,
+    )
+    statement = create_synthetic_eq_statement(tmp_path / "synthetic.pdf")
+    source = ImportSource(statement.name, statement.read_bytes())
+    parser = EqTransactionPdfParser()
+    pdf = parser.parse(source, context=context)
+    redownload = parser.parse(
+        ImportSource("downloaded-again.pdf", source.content + b"\n"), context=context
+    )
+    assert pdf is not None and redownload is not None
+    assert detect_importer(source.content) is None
+    service = TransactionAnalysisService(TransactionAnalysisRepository(database))
+    with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as reader:
+        before = tuple(reader.iterdump())
+        result = service.analyse_selection(account, (csv, pdf, pdf, redownload))
+        assert tuple(reader.iterdump()) == before
+
+    csv_effects, pdf_effects, repeated, overlapping = result.files
+    assert [row.duplicate for row in pdf_effects.analysis.rows] == [True, False, False]
+    assert [row.row.source_balance_cents for row in pdf_effects.analysis.rows] == [
+        110_000,
+        107_500,
+        107_750,
+    ]
+    assert csv_effects.checkpoint_reviews == ((locked.id, 10_000),)
+    assert pdf_effects.checkpoint_reviews == ((locked.id, 7750),)
+    assert repeated.repeats_file_index == 1 and repeated.duplicate_count == 2
+    assert repeated.new_transactions == ()
+    assert overlapping.duplicate_count == 3 and overlapping.new_transactions == ()
+
+    with closing(sqlite3.connect(database)) as connection, connection:
+        importer = CsvImportService(connection)
+        raw_rows = RawTransactionRepository(connection)
+        checkpoints = ReconciliationCheckpointRepository(connection)
+        for index, file in enumerate(result.files):
+            current = file.analysis.document.source
+            if index == 0:
+                applied = importer.import_transactions(
+                    account, current.filename, current.content, allow_reconciled=True
+                )
+            else:
+                applied = import_pdf_transactions(
+                    connection,
+                    account,
+                    current.filename,
+                    current.content,
+                    allow_reconciled=True,
+                )
+            assert (applied["imported"], applied["duplicates"]) == (
+                len(file.new_transactions),
+                file.duplicate_count,
+            )
+            if file.analysis.rows:
+                assert [row.raw_data for row in raw_rows.list_for_batch(applied["batch_id"])] == [
+                    row.row.raw_data for row in file.analysis.rows
+                ]
+            TransactionService(connection).recalculate_balances(account)
+            balances = dict(connection.execute("SELECT id, balance_after_cents FROM transactions"))
+            assert all(balances[row_id] == cents for row_id, cents in file.balance_updates)
+            for checkpoint_id, difference in file.checkpoint_reviews:
+                checkpoint = checkpoints.get(checkpoint_id)
+                assert checkpoint is not None
+                assert checkpoint.status == ReconciliationCheckpoint.NEEDS_REVIEW
+                assert checkpoint.difference_cents == difference
+        assert sorted(balances.values()) == [107_500, 107_750, 110_000]
+    stored = service.analyse_selection(account, (pdf,)).files[0]
+    assert stored.status == "already_imported"
+    assert stored.analysis.existing_batch is not None
+    assert stored.analysis.existing_batch.filename == source.filename
+    assert stored.analysis.existing_batch.account_id == account
+    assert stored.duplicate_count == 2
+
+
 def _count(connection: sqlite3.Connection) -> int:
     return connection.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]
 
@@ -134,7 +243,7 @@ def test_mixed_printed_balance_rows_match_only_the_imports_starting_ledger(tmp_p
     ).encode()
     source = ImportSource("mixed.csv", content)
     parsed = GenericCsvParser().parse(source, context=ParseContext())
-    service = CsvAnalysisService(CsvAnalysisRepository(database))
+    service = TransactionAnalysisService(TransactionAnalysisRepository(database))
     analysis = service.analyse(account, parsed)
     assert (analysis.new_count, analysis.duplicate_count) == (2, 0)
     with closing(sqlite3.connect(database)) as connection, connection:

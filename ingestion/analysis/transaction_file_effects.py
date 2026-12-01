@@ -3,11 +3,11 @@
 
 from dataclasses import dataclass, field
 
-from ingestion.analysis.csv_document_analysis import CsvDocumentAnalysis
+from ingestion.analysis.transaction_document_analysis import TransactionDocumentAnalysis
 
 
 @dataclass(frozen=True, slots=True)
-class CsvFileEffects:
+class TransactionFileEffects:
     """Effects of one file in selection order.
 
     New transaction references pair a source row number with an ID local to the
@@ -15,7 +15,7 @@ class CsvFileEffects:
     batch points to the zero-based index of its first file.
     """
 
-    analysis: CsvDocumentAnalysis = field(repr=False)
+    analysis: TransactionDocumentAnalysis = field(repr=False)
     new_transactions: tuple[tuple[int, int], ...] = ()
     balance_updates: tuple[tuple[int, int], ...] = field(default=(), repr=False)
     checkpoint_reviews: tuple[tuple[int, int], ...] = field(default=(), repr=False)

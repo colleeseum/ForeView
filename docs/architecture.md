@@ -358,6 +358,11 @@ Imports retain batches, hashes, and raw rows before producing normalized transac
 uses source content and occurrence counts so overlapping or repeated downloads do not silently
 duplicate transactions. Known balances and statement reconciliations anchor calculated running
 balances. Importing into a reconciled period is guarded and can mark the checkpoint for review.
+The transaction service selects eligible ledger rows and the latest snapshot, calls the
+shared running balance calculation in `ingestion/running_balances.py`, and persists its
+returned updates. The calculation accepts canonical rows in descending date and ID order
+and uses Decimal arithmetic on authoritative cents. A printed balance anchors earlier rows
+and is excluded from the updates.
 Each occurrence matcher captures the starting account transaction ID, so lazy
 queries for later identity variants cannot match rows inserted earlier in the same
 file. Subsequent files get a fresh boundary that includes prior committed rows.

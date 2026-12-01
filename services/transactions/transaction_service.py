@@ -19,6 +19,7 @@ from domain.calendar_date import (
 from domain.money import MoneyInput, as_decimal
 from domain.validation_error import ValidationError
 from ingestion.raw_sources import has_bank_reported_balance
+from ingestion.running_balances import plan_running_balances
 from institution_support.registry import institution_registry
 from repositories.account_repository import AccountRepository
 from repositories.balance_snapshot_repository import BalanceSnapshotRepository
@@ -48,22 +49,12 @@ class TransactionService:
         anchor = self._transactions.latest_snapshot(account_id)
         if not anchor:
             return 0
-        rows = self._balance_rows(account_id)
-        if not rows or rows[0].transaction_date > anchor.snapshot_date:
-            return 0
-        running = as_decimal(anchor.amount)
-        updated = 0
-        for row in rows:
-            stored = row.balance_after
-            if stored is not None and has_bank_reported_balance(
-                row.raw_data, self._statement_sources
-            ):
-                running = as_decimal(stored)
-            else:
-                self._transactions.set_balance(row.id, float(running))
-                updated += 1
-            running -= as_decimal(row.amount)
-        return updated
+        updates = plan_running_balances(
+            anchor, self._balance_rows(account_id), self._statement_sources
+        )
+        for transaction_id, balance_cents in updates:
+            self._transactions.set_balance_cents(transaction_id, balance_cents)
+        return len(updates)
 
     def _balance_rows(
         self, account_id: int, *, include_malformed: bool = False

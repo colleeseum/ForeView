@@ -11,4 +11,4 @@ class BalanceAnchor:
     """Latest known account balance used to rebuild transaction balances."""
 
     snapshot_date: str
-    amount: float
+    amount_cents: int

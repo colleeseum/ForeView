@@ -301,7 +301,7 @@ class TransactionRepository:
         if not candidates:
             return None
         latest = max(candidates, key=lambda item: item[:2])
-        return BalanceAnchor(latest[0].isoformat(), float(from_cents(latest[2])))
+        return BalanceAnchor(latest[0].isoformat(), latest[2])
 
     def latest_known_balance(self, account_id: int, balance_date: str) -> tuple[str, float] | None:
         """The latest transaction or snapshot balance on or before a date."""
@@ -382,8 +382,8 @@ class TransactionRepository:
                 BalanceRecalculationRow(
                     id=int(row[0]),
                     transaction_date=canonical_date_or_stored(row[1]),
-                    amount=float(from_cents(row[2])),
-                    balance_after=None if row[3] is None else float(from_cents(row[3])),
+                    amount_cents=int(row[2]),
+                    balance_after_cents=None if row[3] is None else int(row[3]),
                     raw_data=row[4],
                 ),
             )
@@ -393,10 +393,10 @@ class TransactionRepository:
         candidates.sort(key=lambda item: item[:2], reverse=True)
         return [item[2] for item in candidates]
 
-    def set_balance(self, transaction_id: int, balance_after: float) -> None:
+    def set_balance_cents(self, transaction_id: int, balance_after_cents: int) -> None:
         self._connection.execute(
             "UPDATE transactions SET balance_after = ?, balance_after_cents = ? WHERE id = ?",
-            (balance_after, to_cents(balance_after), transaction_id),
+            (format(from_cents(balance_after_cents), "f"), balance_after_cents, transaction_id),
         )
 
     def clear_balance(self, transaction_id: int) -> None:

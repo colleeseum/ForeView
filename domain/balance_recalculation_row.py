@@ -12,6 +12,6 @@ class BalanceRecalculationRow:
 
     id: int
     transaction_date: str
-    amount: float
-    balance_after: float | None
+    amount_cents: int
+    balance_after_cents: int | None
     raw_data: str | None

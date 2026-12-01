@@ -141,6 +141,48 @@ class TransactionBalanceRecalculationTests(unittest.TestCase):
             [transaction] = TransactionRepository(connection).list_for_account(account)
             self.assertIsNone(transaction.balance_after)
 
+    def test_same_day_order_and_printed_anchors_keep_exact_stored_cents(self):
+        with self._connection() as connection:
+            account = self._account(connection)
+            ids = self._add_rows(
+                connection,
+                account,
+                [
+                    ("2026-01-10", -0.02, None, None),
+                    ("2026-02-10", 0.03, 1, {"Balance": "900000000000000.07"}),
+                    ("2026-02-10", 0.04, None, None),
+                    ("2026-03-10", 0.05, None, None),
+                ],
+            )
+            # Supply the authoritative cents independently of the legacy REAL column.
+            connection.execute(
+                "UPDATE transactions SET balance_after_cents = ? WHERE id = ?",
+                (90_000_000_000_000_007, ids[1]),
+            )
+            BalanceSnapshotRepository(connection).add(account, "2026-03-31", "1000000000000000.01")
+
+            self.assertEqual(TransactionService(connection).recalculate_balances(account), 3)
+            rows = connection.execute(
+                """SELECT balance_after_cents FROM transactions
+                   WHERE account_id = ? ORDER BY id""",
+                (account,),
+            )
+            self.assertEqual(
+                [row[0] for row in rows],
+                [
+                    90_000_000_000_000_004,
+                    90_000_000_000_000_007,
+                    99_999_999_999_999_996,
+                    100_000_000_000_000_001,
+                ],
+            )
+
+    def test_snapshot_without_transactions_produces_no_updates(self):
+        with self._connection() as connection:
+            account = self._account(connection)
+            BalanceSnapshotRepository(connection).add(account, "2026-03-31", 100)
+            self.assertEqual(TransactionService(connection).recalculate_balances(account), 0)
+
     def test_correcting_reconciliation_clears_malformed_derived_balances(self):
         for malformed_date in ("0000-01-01", "not-a-date"):
             with self.subTest(malformed_date=malformed_date), self._connection() as connection:

@@ -1,6 +1,6 @@
 # Current state
 
-Updated: 2026-11-26
+Updated: 2026-12-01
 
 ## Development focus
 
@@ -20,8 +20,11 @@ calls the direct importer and is not a parsed preview. IMP-01D (#156) adds
 single-document CSV analysis against a dedicated read-only SQLite snapshot. It
 reports occurrence-based duplicates, exact-file batch provenance and new rows
 entering active reconciled periods without storing anything. Legacy ISO date forms
-are compared by calendar day in this analysis. Cumulative multi-file balance and
-checkpoint effects, signing/confirmation and UI delivery remain unimplemented.
+are compared by calendar day in this analysis. IMP-01E (#158) extracts the running
+balance calculation from persistence so ordered import analysis can reuse it.
+Rebuilds read and write authoritative cents with Decimal arithmetic, preserving
+printed balances as anchors. The multi-file coordinator, checkpoint effects,
+signing/confirmation and UI delivery remain unimplemented.
 
 Import matching now bounds lazy duplicate queries to the account ledger's starting
 transaction ID. This prevents mixed printed-balance/missing-balance rows in one

@@ -277,6 +277,16 @@ parent owners and referenced people.
 | Rebuild selected-account balances | Updated balances under the post-statement source policy |
 | Skip writes for exact repeats and rebuild the selected account in the route | Stored or earlier-file receipt with only selected-account rebuild effects |
 
+Achieva GIC analysis fingerprints stored batch receipts, the selected account and
+its parent and child candidates, their ledger and snapshot inputs, and the parent
+owner rows and referenced people. A new file matches the first child whose
+normalized title overlaps the PDF title, including earlier proposed children.
+Creation inherits account classification and copies the validated owner set.
+The proposal includes the rate clear, closing snapshot and lock date, raw row
+retention, duplicate and reconciliation decisions, and any balance rebuild of
+the selected account. Stored and in-selection repeats only rebuild the selected
+ledger and retain the original batch count.
+
 Each batch includes its own relevant tests and documentation. #112 stays open until
 all required formats and browser acceptance are complete. Do not close a child on
 push or manually close its PR in place of a merge.

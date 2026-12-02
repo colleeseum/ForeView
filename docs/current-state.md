@@ -51,8 +51,11 @@ for both accounts and retains balance updates and closing snapshot replacements
 across files. IMP-01N (#182) proposes the full effects of RBC TFSA
 investment statements and maturity notices for a selected account, including
 legacy deposit records, child terms and owner copies, savings checkpoints, and
-snapshot and balance changes. Other provider effects, cross-provider coordination,
-signed confirmation and browser delivery remain subsequent work.
+snapshot and balance changes. IMP-01O (#183) adds ordered Achieva GIC analysis
+for a selected parent or linked child. It proposes child ownership, rate clearing,
+snapshots and checkpoint effects while retaining the selected account's rebuild
+behavior. Manulife and Sun Life effects, cross-provider coordination, signed
+confirmation and browser delivery remain subsequent work.
 
 Import matching now bounds lazy duplicate queries to the account ledger's starting
 transaction ID. This prevents mixed printed-balance/missing-balance rows in one

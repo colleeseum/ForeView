@@ -8,5 +8,6 @@ Rows with these tags carry the balance printed on the statement in their
 """
 
 ACHIEVA_GIC_PDF = "achieva_gic_pdf"
+ACHIEVA_GIC_SNAPSHOT_SOURCE = "Achieva GIC PDF"
 
 STATEMENT_SOURCES = (ACHIEVA_GIC_PDF,)

@@ -310,6 +310,14 @@ rules and recalculates the parent ledger with the balance-source policy that
 applies after the proposed statement. It distinguishes printed savings balances
 from the running balances the importer actually stores.
 
+Achieva GIC statements share cent-exact evidence between the writing importer and
+read-only analysis. Both resolve a selected linked child to its parent and match
+the statement title against children in account ID order. The ordered analysis
+can reuse an earlier proposed child and fingerprints the batch receipts, ledgers,
+snapshots and owner facts from one SQLite read. It distinguishes the destination
+GIC from the selected ledger the transaction route rebuilds. Child creation and
+owner copying commit with the statement effects.
+
 The detailed provider contract and extension procedure are maintained in
 `institutions/README.md`.
 

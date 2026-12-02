@@ -295,8 +295,12 @@ point to the first file that proposes them. Existing children retain their owner
 An ownership copy preserves the stored share and person ID values, including
 an empty owner set. The direct importer shares the parent validation and child
 terms, and writes the child and owner copy in the same transaction as the batch,
-activity and snapshots. Ordered ledger and snapshot proposals remain separate
-from the account plan.
+activity and snapshots. Ordered GIC history analysis reads the account plan and
+all affected ledgers in one SQLite snapshot. It applies duplicate and checkpoint
+rules to both legs, proposes closing snapshot upserts, and carries the child and
+selected-account rebuilds forward to the next file. Exact repeats retain the
+original batch count and only rebuild the selected account. Direct GIC activity
+writes use parsed cents while preserving the legacy raw rows.
 
 The detailed provider contract and extension procedure are maintained in
 `institutions/README.md`.

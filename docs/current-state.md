@@ -45,8 +45,11 @@ activity. IMP-01L (#178) proposes ordered GIC history destinations for a selecte
 existing account. It retains stored batch provenance, reuses proposed children,
 and fingerprints the account facts and parent owner shares behind new children.
 Direct GIC imports serialize child lookup and commit the child, ownership, and
-statement effects together. Ordered GIC activity and snapshot proposals, other
-provider effects, signed confirmation and browser delivery remain subsequent work.
+statement effects together. IMP-01M (#180) adds read-only ordered analysis for
+GIC histories selected together. It proposes activity and reconciliation effects
+for both accounts and retains balance updates and closing snapshot replacements
+across files. Other provider effects, signed confirmation and browser delivery
+remain subsequent work.
 
 Import matching now bounds lazy duplicate queries to the account ledger's starting
 transaction ID. This prevents mixed printed-balance/missing-balance rows in one

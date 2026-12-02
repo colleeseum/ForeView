@@ -249,7 +249,7 @@ auto-detection does not include this fallback.
 | RBC deposit effects (#171) | Ordered deposit proposals including snapshots, reconciliation, checkpoint and balance effects for new and repeated files | RBC deposit evidence and ordered transaction analysis |
 | RBC GIC history evidence (#176) | Immutable, cent-exact TFSA and RESP history with separate GIC and savings activity and legacy import parity | Shared contracts |
 | RBC GIC accounts and copied ownership (#178) | Resolve existing and proposed GIC and savings accounts and fingerprint copy inputs | RBC GIC history evidence |
-| RBC GIC history ledger effects | Propose transactions, balance snapshots and reconciliation changes for the ordered destinations | RBC GIC accounts and copied ownership |
+| RBC GIC history ledger effects (#180) | Propose transactions, balance snapshots and reconciliation changes for the ordered destinations | RBC GIC accounts and copied ownership |
 | RBC TFSA investment adapters | Annual statement and maturity notice proposals including child accounts, copied ownership and snapshot semantics | Shared contracts |
 | Achieva adapter | Complete term-deposit, copied-ownership and account-metadata effects and parity | Shared contracts |
 | Manulife adapter | Complete RRSP statement, snapshot and holding-upsert effects, including duplicate-file refresh parity | Shared contracts |

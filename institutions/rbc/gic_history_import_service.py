@@ -83,25 +83,24 @@ class RbcGicHistoryImportService:
             batch_id = self._batches.create(
                 child_id, filename, file_hash, len(evidence.gic_rows)
             ).id
-            counts = self._rows.write(
+            counts = self._rows.write_parsed(
                 batch_id,
                 child_id,
-                (legacy_activity_row(row) for row in evidence.gic_rows),
+                ((row, legacy_activity_row(row)) for row in evidence.gic_rows),
                 source=raw_sources.RBC_GIC_PDF,
                 raw_fields={"account_id": child_id},
-            ) + self._rows.write(
+            ) + self._rows.write_parsed(
                 batch_id,
                 parent.id,
-                (legacy_activity_row(row) for row in evidence.savings_rows),
+                ((row, legacy_activity_row(row)) for row in evidence.savings_rows),
                 source=raw_sources.RBC_GIC_PDF_CASH,
-                row_offset=len(evidence.gic_rows),
                 raw_fields={"account_id": parent.id},
             )
             self._snapshots.add(
                 child_id,
                 evidence.statement_date,
                 closing,
-                source_sheet="RBC GIC PDF",
+                source_sheet=raw_sources.RBC_GIC_HISTORY_SNAPSHOT_SOURCE,
                 source_address=filename,
             )
             if evidence.savings_closing_cents is not None:
@@ -109,7 +108,7 @@ class RbcGicHistoryImportService:
                     parent.id,
                     evidence.statement_date,
                     from_cents(evidence.savings_closing_cents),
-                    source_sheet="RBC GIC PDF",
+                    source_sheet=raw_sources.RBC_GIC_HISTORY_SNAPSHOT_SOURCE,
                     source_address=filename,
                 )
             self._batches.update_row_count(batch_id, counts.imported)

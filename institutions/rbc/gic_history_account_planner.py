@@ -32,16 +32,16 @@ class RbcGicHistoryAccountPlanner:
         self, account_id: int, documents: Sequence[ParsedRbcGicHistory]
     ) -> GicHistoryAccountPlan:
         selection = tuple(documents)
-        if not selection:
-            raise ValueError("Select at least one GIC history document")
+        snapshot = self._repository.read(account_id, gic_history_file_keys(selection))
+        return self.plan_snapshot(account_id, selection, snapshot)
+
+    @staticmethod
+    def plan_snapshot(
+        account_id: int,
+        selection: tuple[ParsedRbcGicHistory, ...],
+        snapshot: GicHistoryAccountSnapshot,
+    ) -> GicHistoryAccountPlan:
         keys = tuple(document.source.content_hash for document in selection)
-        snapshot = self._repository.read(
-            account_id,
-            tuple(
-                (key, document.evidence.certificate)
-                for key, document in zip(keys, selection, strict=True)
-            ),
-        )
         state = json.dumps(
             {"account_id": account_id, "snapshot": asdict(snapshot)},
             sort_keys=True,
@@ -73,7 +73,7 @@ class RbcGicHistoryAccountPlanner:
                 first_files[key] = index
                 certificate = document.evidence.certificate
                 committed = committed_children.get(certificate)
-                effect = self._plan_new_file(
+                effect = RbcGicHistoryAccountPlanner._plan_new_file(
                     document,
                     snapshot,
                     committed.id if committed is not None else None,
@@ -118,3 +118,13 @@ class RbcGicHistoryAccountPlanner:
             new_child=GicHistoryChildCreation.from_history(parent, evidence),
             copied_ownership=snapshot.owners,
         )
+
+
+def gic_history_file_keys(
+    selection: tuple[ParsedRbcGicHistory, ...],
+) -> tuple[tuple[str, str], ...]:
+    if not selection:
+        raise ValueError("Select at least one GIC history document")
+    return tuple(
+        (document.source.content_hash, document.evidence.certificate) for document in selection
+    )

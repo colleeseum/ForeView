@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 class StatementSnapshotEffect:
     """Closing balance upsert with the exact storage key and replacement provenance."""
 
-    account_id: int
+    account_id: int | None
     snapshot_date: str
     amount_cents: int
     source_sheet: str

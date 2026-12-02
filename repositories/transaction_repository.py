@@ -6,6 +6,7 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Collection, Mapping
 from datetime import date
+from decimal import Decimal
 from typing import cast
 
 from domain.account import Account
@@ -17,7 +18,12 @@ from domain.calendar_date import (
     canonical_date_or_stored,
     parse_calendar_date,
 )
-from domain.money import from_cents, optional_cents, to_cents
+from domain.money import (
+    MoneyInput,
+    from_cents,
+    optional_cents,
+    to_cents,
+)
 from domain.reconciliation_period import DatedAmount, period_totals_cents
 from domain.transaction import Transaction
 from domain.validation_error import ValidationError
@@ -78,11 +84,11 @@ class TransactionRepository:
         self,
         account_id: int,
         transaction_date: str,
-        amount: float,
+        amount: MoneyInput,
         *,
         raw_transaction_id: int | None = None,
         description: str | None = None,
-        balance_after: float | None = None,
+        balance_after: MoneyInput | None = None,
         category: str | None = None,
         transaction_type: str = "unclassified",
     ) -> Transaction | None:
@@ -96,10 +102,10 @@ class TransactionRepository:
                 account_id,
                 raw_transaction_id,
                 transaction_date,
-                amount,
+                str(amount) if isinstance(amount, Decimal) else amount,
                 to_cents(amount),
                 description,
-                balance_after,
+                str(balance_after) if isinstance(balance_after, Decimal) else balance_after,
                 optional_cents(balance_after),
                 category,
                 transaction_type,
@@ -141,7 +147,7 @@ class TransactionRepository:
             (f"{column}_cents" if column in {"amount", "balance_after"} else column): (
                 None
                 if value is None
-                else to_cents(cast(str | int | float, value))
+                else to_cents(cast(MoneyInput, value))
                 if column in {"amount", "balance_after"}
                 else value
             )

@@ -16,11 +16,15 @@ from ingestion.reconciled_period_change import ReconciledPeriodChange
 from institutions.rbc.document_importers import import_rbc_gic_transaction_history_pdf
 from institutions.rbc.gic_history_account_planner import RbcGicHistoryAccountPlanner
 from institutions.rbc.gic_history_import_service import RbcGicHistoryImportService
+from institutions.rbc.gic_history_ledger_analysis import RbcGicHistoryLedgerAnalysis
 from institutions.rbc.gic_history_parser import RbcGicHistoryParser
 from repositories.account_ownership_repository import AccountOwnershipRepository
 from repositories.account_repository import AccountRepository
+from repositories.balance_snapshot_repository import BalanceSnapshotRepository
 from repositories.gic_history_account_repository import GicHistoryAccountRepository
 from repositories.reconciliation_checkpoint_repository import ReconciliationCheckpointRepository
+from repositories.transaction_repository import TransactionRepository
+from services.transactions.transaction_service import TransactionService
 from tests.support import create_account, create_person, ensure_domain_schema, set_account_owners
 
 
@@ -250,3 +254,160 @@ def test_concurrent_imports_share_child_and_same_file_receipt(history_model, sam
     assert len({result["batch_id"] for result in results}) == (1 if same_file else 2)
     with database_connection(database) as connection:
         assert len(AccountRepository(connection).gic_children(parent)) == 1
+
+
+def analyse(database, account, *documents):
+    return RbcGicHistoryLedgerAnalysis(GicHistoryAccountRepository(database)).analyse(
+        account, documents
+    )
+
+
+def test_ordered_ledger_and_snapshot_effects_match_actual_import(history_model):
+    database, parent, document, _ = history_model
+    fresh = redownload(document)
+    fresh = replace(fresh, source=replace(fresh.source, filename=document.source.filename))
+    day = document.evidence.statement_date
+    with database_connection(database) as connection:
+        earlier = TransactionRepository(connection).create(parent, "2025-08-01", 100)
+        checkpoint = ReconciliationCheckpointRepository(connection).create(
+            parent,
+            period_start=day,
+            reconciled_through=day,
+            closing_balance=100,
+            net_change=0,
+            transaction_count=0,
+            source="manual",
+        )
+        before = tuple(connection.iterdump())
+    result = analyse(database, parent, document, document, fresh)
+    first, repeat, later = result.files
+    assert first.batch_row_count == repeat.batch_row_count == 3
+    assert later.batch_row_count == 0
+    assert first.gic.closing_snapshot.account_id is None
+    assert first.gic.closing_snapshot.amount_cents == 1_045_000
+    assert first.accounts.child_creation_file_index == 0
+    assert first.savings.closing_snapshot.account_id == parent
+    assert first.savings.closing_snapshot.amount_cents == 10_750
+    assert first.savings.rows[0].enters_reconciled_period
+    assert first.savings.checkpoint_reviews == ((checkpoint.id, 750),)
+    child_balance, selected_balance = first.balance_updates
+    assert child_balance.child_creation_file_index == 0 and child_balance.updates == ()
+    assert selected_balance.updates == ((earlier.id, 10_000),)
+    assert repeat.gic is repeat.savings is None
+    assert repeat.accounts.repeats_file_index == 0
+    assert repeat.balance_updates == (selected_balance,)
+    assert all(row.duplicate for row in (*later.gic.rows, *later.savings.rows))
+    assert later.gic.closing_snapshot.replaces_file_index == 0
+    assert later.savings.closing_snapshot.replaces_file_index == 0
+
+    with database_connection(database) as connection:
+        assert tuple(connection.iterdump()) == before
+        for parsed, expected in zip((document, document, fresh), result.files, strict=True):
+            applied = apply_history(connection, parent, parsed, allow_reconciled=True)
+            TransactionService(connection).recalculate_balances(parent)
+            actual_count = applied["duplicates"] if expected is repeat else applied["imported"]
+            assert actual_count == expected.batch_row_count
+        [child] = AccountRepository(connection).gic_children(parent)
+        [gic_observation] = BalanceSnapshotRepository(connection).evidence_for_account(child.id)
+        [savings_observation] = BalanceSnapshotRepository(connection).evidence_for_account(parent)
+        assert gic_observation.amount_cents == later.gic.closing_snapshot.amount_cents
+        assert savings_observation.amount_cents == later.savings.closing_snapshot.amount_cents
+        assert TransactionRepository(connection).get(earlier.id).balance_after == 100
+        refreshed = ReconciliationCheckpointRepository(connection).get(checkpoint.id)
+        assert refreshed.difference_cents == 750
+        assert refreshed.status == refreshed.NEEDS_REVIEW
+    [stored] = analyse(database, child.id, document).files
+    assert stored.accounts.existing_batch.account_id == child.id
+    assert [effect.account_id for effect in stored.balance_updates] == [child.id]
+    assert stored.gic is stored.savings is None
+
+
+@pytest.mark.parametrize("savings_closing", (0, None))
+def test_explicit_child_rebuilds_only_itself_and_preserves_cents(history_model, savings_closing):
+    database, parent, document, _ = history_model
+    day = document.evidence.statement_date
+    with database_connection(database) as connection:
+        accounts = AccountRepository(connection)
+        child = accounts.create_gic_child(accounts.get(parent), "Existing", GicTerms("existing"))
+        transactions = TransactionRepository(connection)
+        unrelated = transactions.create(parent, "2025-08-01", 100)
+        earlier = transactions.create(child, "2025-08-01", 100)
+        snapshots = BalanceSnapshotRepository(connection)
+        snapshots.add(
+            child, day, 9000, source_sheet="RBC GIC PDF", source_address=document.source.filename
+        )
+        [gic_observation] = snapshots.evidence_for_account(child)
+
+    # A synthetically large observation exposes cent loss through binary floats.
+    precise_cents = 9_007_199_254_740_993
+    row = replace(
+        document.evidence.gic_rows[0],
+        amount_cents=precise_cents,
+        source_balance_cents=precise_cents,
+    )
+    document = replace(
+        document,
+        evidence=replace(
+            document.evidence,
+            gic_rows=(row,),
+            savings_rows=tuple(
+                replace(savings, row_number=2) for savings in document.evidence.savings_rows
+            ),
+            savings_closing_cents=savings_closing,
+        ),
+    )
+    fresh = replace(
+        document, source=replace(document.source, content=document.source.content + b"\n")
+    )
+    first, second = analyse(database, child, document, fresh).files
+    assert first.gic.closing_snapshot.replaces_snapshot_id == gic_observation.id
+    assert first.gic.new_transactions == ((1, earlier.id + 1),)
+    assert first.balance_updates[0].updates == ((earlier.id, 0),)
+    assert [effect.account_id for effect in first.balance_updates] == [child]
+    assert second.gic.rows[0].duplicate
+    assert (
+        first.savings.closing_snapshot.amount_cents if first.savings.closing_snapshot else None
+    ) == savings_closing
+    with database_connection(database) as connection:
+        for parsed, expected in ((document, first), (fresh, second)):
+            writer = RbcGicHistoryImportService(
+                connection, parser=lambda source, parsed=parsed: parsed
+            )
+            actual = writer.import_history(child, parsed.source.filename, parsed.source.content)
+            assert actual["imported"] == expected.batch_row_count
+        assert connection.execute(
+            "SELECT amount_cents, balance_after_cents FROM transactions "
+            "WHERE account_id = ? AND raw_transaction_id IS NOT NULL",
+            (child,),
+        ).fetchall() == [(precise_cents, precise_cents)]
+        assert TransactionRepository(connection).get(earlier.id).balance_after == 0
+        assert TransactionRepository(connection).get(unrelated.id).balance_after is None
+        assert [
+            s.amount_cents
+            for s in BalanceSnapshotRepository(connection).evidence_for_account(parent)
+        ] == ([savings_closing] if savings_closing is not None else [])
+
+
+def test_ledger_fingerprint_uses_one_committed_snapshot_across_destinations(
+    history_model, monkeypatch
+):
+    database, parent, document, _ = history_model
+    with database_connection(database) as connection:
+        connection.execute("PRAGMA journal_mode=WAL")
+        accounts = AccountRepository(connection)
+        child = accounts.create_gic_child(
+            accounts.get(parent), "Existing", GicTerms("existing-900000001")
+        )
+    before = analyse(database, parent, document)
+    original = GicHistoryAccountRepository._read_accounts
+
+    def read_then_write(connection, account_id, files):
+        destinations = original(connection, account_id, files)
+        with database_connection(database) as writer:
+            BalanceSnapshotRepository(writer).add(child, "2027-01-01", 123)
+        return destinations
+
+    with monkeypatch.context() as patch:
+        patch.setattr(GicHistoryAccountRepository, "_read_accounts", staticmethod(read_then_write))
+        assert analyse(database, parent, document) == before
+    assert analyse(database, parent, document).state_fingerprint != before.state_fingerprint

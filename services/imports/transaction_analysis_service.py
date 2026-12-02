@@ -5,12 +5,10 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import asdict
 
 from domain.account import Account
-from domain.calendar_date import canonical_date_or_stored, parse_calendar_date
 from domain.import_batch import ImportBatch
 from domain.reconciliation_checkpoint import ReconciliationCheckpoint
 from domain.statement_reconciliation import StatementReconciliation
@@ -20,7 +18,7 @@ from ingestion.analysis.deposit_statement_file_effects import DepositStatementFi
 from ingestion.analysis.proposed_account_ledger import ProposedAccountLedger
 from ingestion.analysis.transaction_document_analysis import TransactionDocumentAnalysis
 from ingestion.analysis.transaction_file_effects import TransactionFileEffects
-from ingestion.analysis.transaction_row_analysis import TransactionRowAnalysis
+from ingestion.analysis.transaction_occurrences import analyse_occurrences
 from ingestion.analysis.transaction_selection_analysis import (
     FileEffects,
     TransactionSelectionAnalysis,
@@ -244,38 +242,5 @@ class TransactionAnalysisService:
         TransactionAnalysisService._validate_account(document, account)
         if existing_batch is not None:
             return TransactionDocumentAnalysis(document, account, existing_batch, (), None)
-        # New evidence uses canonical dates. Equivalent legacy ISO forms must
-        # match that same day without rewriting the stored source date.
-        counts: Counter[tuple[object, ...]] = Counter()
-        for stored in ledger:
-            base = (
-                canonical_date_or_stored(stored.transaction_date),
-                stored.amount_cents,
-                stored.description,
-            )
-            counts[base] += 1
-            counts[(*base, stored.balance_after_cents)] += 1
-        checkpoint_dates = [
-            day
-            for checkpoint in checkpoints
-            if (day := parse_calendar_date(checkpoint.reconciled_through)) is not None
-        ]
-        lock_date = max(checkpoint_dates, default=None)
-        locked_through = lock_date.isoformat() if lock_date is not None else None
-        decisions = []
-        for row in document.rows:
-            key: tuple[object, ...] = (row.transaction_date, row.amount_cents, row.description)
-            if row.source_balance_cents is not None:
-                key = (*key, row.source_balance_cents)
-            duplicate = counts[key] > 0
-            if duplicate:
-                counts[key] -= 1
-            enters = (
-                not duplicate
-                and locked_through is not None
-                and row.transaction_date <= locked_through
-            )
-            decisions.append(TransactionRowAnalysis(row, duplicate, enters))
-        return TransactionDocumentAnalysis(
-            document, account, None, tuple(decisions), locked_through
-        )
+        decisions, locked_through = analyse_occurrences(document.rows, ledger, checkpoints)
+        return TransactionDocumentAnalysis(document, account, None, decisions, locked_through)

@@ -76,11 +76,11 @@ class TransactionAnalysisRepository:
                 if reconciliation is not None and reconciliation.closing_balance_cents is not None
             } - {account_id}
             return TransactionSelectionSnapshot(
-                selected=self._read_account_snapshot(
+                selected=self.read_account_snapshot(
                     connection, account, registry, track_snapshots=bool(statement_file_hashes)
                 ),
                 related=tuple(
-                    self._read_account_snapshot(
+                    self.read_account_snapshot(
                         connection,
                         self._account(connection, related_id),
                         registry,
@@ -96,8 +96,8 @@ class TransactionAnalysisRepository:
                 statement_sources=tuple(sorted(registry.statement_sources())),
             )
 
-    def _read_account_snapshot(
-        self,
+    @staticmethod
+    def read_account_snapshot(
         connection: sqlite3.Connection,
         account: Account,
         registry: InstitutionRegistry,
@@ -121,7 +121,7 @@ class TransactionAnalysisRepository:
             )
         return TransactionAccountSnapshot(
             account=account,
-            ledger=self._ledger(connection, account_id),
+            ledger=TransactionAnalysisRepository._ledger(connection, account_id),
             checkpoints=tuple(
                 ReconciliationCheckpointRepository(connection).active_for_account(account_id)
             ),

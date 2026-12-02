@@ -42,22 +42,19 @@ class ManulifeAnalysisRepository:
                 if selected is not None
                 else None
             )
-            scopes: dict[tuple[int, str, str], set[str]] = {}
+            scopes: set[tuple[int, str]] = set()
             for item in selection:
                 batch = batches[item.file_hash]
                 target = account_id if batch is None else batch.account_id or None
                 if target is not None:
-                    for day, code in item.holding_keys:
-                        scopes.setdefault((target, day, item.filename), set()).add(code)
+                    scopes.update((target, day) for day in item.holding_dates)
             holdings = InvestmentHoldingRepository(connection)
             return ManulifeAnalysisSnapshot(
                 tuple(batches.items()),
                 ledger,
                 tuple(
-                    holding
-                    for scope in sorted(scopes)
-                    for holding in holdings.evidence_for_scope(*scope)
-                    if holding.fund_code in scopes[scope]
+                    (target, day, holdings.evidence_for_scope(target, day))
+                    for target, day in sorted(scopes)
                 ),
                 tuple(
                     target

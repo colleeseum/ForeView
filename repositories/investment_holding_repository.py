@@ -105,13 +105,14 @@ class InvestmentHoldingRepository:
         return [self._from_row(row) for row in rows]
 
     def evidence_for_scope(
-        self, account_id: int, valuation_date: str, source_filename: str
+        self, account_id: int, valuation_date: str, source_filename: str | None = None
     ) -> tuple[InvestmentHoldingEvidence, ...]:
-        rows = self._connection.execute(
-            f"""{self._SELECT} WHERE account_id = ? AND valuation_date = ?
-                AND source_filename = ? ORDER BY id""",  # noqa: S608
-            (account_id, valuation_date, source_filename),
-        )
+        query = self._SELECT + " WHERE account_id = ? AND valuation_date = ?"
+        parameters: tuple[object, ...] = (account_id, valuation_date)
+        if source_filename is not None:
+            query += " AND source_filename = ?"
+            parameters += (source_filename,)
+        rows = self._connection.execute(query + " ORDER BY id", parameters).fetchall()
         return tuple(
             InvestmentHoldingEvidence(
                 holding_id,

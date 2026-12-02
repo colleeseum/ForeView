@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mindstep Corporation
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
+import json
 from dataclasses import dataclass, field
 
 from domain.account import Account
@@ -59,15 +60,30 @@ class ParsedManulifeRrsp:
     evidence: ManulifeRrspEvidence = field(repr=False)
 
 
-def legacy_activity_row(row: ParsedTransaction) -> dict[str, object]:
-    subtotal = optional_decimal_from_cents(row.source_balance_cents)
+def _activity_fields(row: ParsedTransaction) -> dict[str, object]:
     return {
         "date": row.transaction_date,
-        "amount": float(from_cents(row.amount_cents)),
-        "balance": float(subtotal) if subtotal is not None else None,
         "description": row.description,
         "category": row.category,
         "transaction_type": row.transaction_type,
+    }
+
+
+def legacy_activity_row(row: ParsedTransaction) -> dict[str, object]:
+    subtotal = optional_decimal_from_cents(row.source_balance_cents)
+    return {
+        **_activity_fields(row),
+        "amount": float(from_cents(row.amount_cents)),
+        "balance": float(subtotal) if subtotal is not None else None,
+    }
+
+
+def retained_activity_row(row: ParsedTransaction) -> dict[str, object]:
+    """Retain the statement's subtotal provenance and exact decimal amount."""
+    return {
+        **_activity_fields(row),
+        **json.loads(row.raw_data),
+        "amount": str(from_cents(row.amount_cents)),
     }
 
 

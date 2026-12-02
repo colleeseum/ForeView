@@ -246,7 +246,7 @@ def test_holding_read_preserves_one_committed_snapshot(manulife_model, monkeypat
     initial = preview(database, selected, document)
     original = InvestmentHoldingRepository.evidence_for_scope
 
-    def read_after_write(repository, account_id, day, filename):
+    def read_after_write(repository, account_id, day):
         with independent_connection(database) as connection:
             InvestmentHoldingRepository(connection).upsert(
                 account_id,
@@ -258,9 +258,9 @@ def test_holding_read_preserves_one_committed_snapshot(manulife_model, monkeypat
                 1,
                 1,
                 100,
-                filename,
+                document.source.filename,
             )
-        return original(repository, account_id, day, filename)
+        return original(repository, account_id, day)
 
     with monkeypatch.context() as patch:
         patch.setattr(InvestmentHoldingRepository, "evidence_for_scope", read_after_write)
@@ -300,6 +300,10 @@ Your current investment instructions
         assert connection.execute("SELECT balance_after_cents FROM transactions").fetchone() == (
             precise,
         )
+        raw = json.loads(connection.execute("SELECT raw_data FROM raw_transactions").fetchone()[0])
+        assert raw["amount"] == "0.01"
+        assert raw["balance"] == "90071992547409.93"
+        assert raw["summary_label"] == "Plus money that went in"
         [position] = InvestmentHoldingRepository(connection).evidence_for_scope(
             account, evidence.statement_end, document.source.filename
         )
@@ -365,3 +369,32 @@ Your plan assets are not locked in.
     assert contribution.amount_cents == 5000
     assert contribution.source_balance_cents == 15000
     assert json.loads(contribution.raw_data)["summary_label"] == label
+
+
+def test_fingerprint_tracks_unrelated_funds_at_the_affected_date(manulife_model):
+    database, account, selected, document = manulife_model
+    day = document.evidence.statement_end
+    renamed = replace(document, source=replace(document.source, filename="renamed.pdf"))
+    with independent_connection(database) as connection:
+        apply(connection, account, document)
+    initial = preview(database, selected, renamed)
+    with independent_connection(database) as connection:
+        repo = InvestmentHoldingRepository(connection)
+        repo.upsert(account, day, "Balanced", "5678", "Other fund", 1, 1, 1, 100, "another.pdf")
+    added = preview(database, selected, renamed)
+    assert added.state_fingerprint != initial.state_fingerprint
+    assert added.files == initial.files
+
+    with independent_connection(database) as connection:
+        holding = InvestmentHoldingRepository(connection).upsert(
+            account, day, "Balanced", "5678", "Other fund", 1, 2, 2, 100, "another.pdf"
+        )
+    edited = preview(database, selected, renamed)
+    assert edited.state_fingerprint != added.state_fingerprint
+
+    with independent_connection(database) as connection:
+        connection.execute("DELETE FROM investment_holdings WHERE id = ?", (holding.id,))
+        InvestmentHoldingRepository(connection).upsert(
+            account, "2026-06-30", "Balanced", "5678", "Other date", 1, 2, 2, 100, "another.pdf"
+        )
+    assert preview(database, selected, renamed) == initial

@@ -288,9 +288,10 @@ the selected account. Stored and in-selection repeats only rebuild the selected
 ledger and retain the original batch count.
 
 Manulife RRSP analysis fingerprints receipts, the selected ledger and checkpoints,
-and the holdings at the affected account, valuation date, fund and submitted
-filename keys. It applies transaction occurrence matching by transaction type and
-statement-derived balance. A new file proposes raw activity, checkpoint reviews,
+and all holdings on each affected account and valuation date, including empty
+dates. Holding upserts still use the fund and submitted filename key. It matches
+transaction occurrences by transaction type and statement-derived balance and
+retains the exact decimal evidence. A new file proposes raw activity, checkpoint reviews,
 opening and closing snapshots, holding upserts and the selected-account rebuild.
 A repeat preserves the original batch count and can upsert holdings on the
 original batch account. A renamed repeat writes to the new filename key, and

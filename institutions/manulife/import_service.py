@@ -25,7 +25,7 @@ from institutions.manulife.rrsp_evidence import (
     ManulifeHolding,
     ManulifeRrspEvidence,
     ManulifeStatementDetails,
-    legacy_activity_row,
+    retained_activity_row,
     validate_manulife_account,
 )
 from repositories.account_repository import AccountRepository
@@ -91,7 +91,7 @@ class ManulifeImportService:
                 counts = self._rows.write_parsed(
                     batch_id,
                     account_id,
-                    ((row, legacy_activity_row(row)) for row in statement.rows),
+                    ((row, retained_activity_row(row)) for row in statement.rows),
                     source=MANULIFE_RRSP_PDF,
                     raw_fields={},
                     identity=MANULIFE_TRANSACTION_IDENTITY,

@@ -37,11 +37,7 @@ class ManulifeRrspAnalysis:
         files = tuple(
             ManulifeFileRead(
                 document.source.content_hash,
-                document.source.filename,
-                tuple(
-                    (holding.valuation_date, holding.fund_code)
-                    for holding in document.evidence.holdings
-                ),
+                tuple(sorted({holding.valuation_date for holding in document.evidence.holdings})),
             )
             for document in selection
         )
@@ -59,7 +55,10 @@ class ManulifeRrspAnalysis:
             ProposedAccountLedger(before.selected, sources) if before.selected is not None else None
         )
         batches = dict(before.batches)
-        holdings = _HoldingRefresh(before.holdings, frozenset(before.existing_holding_account_ids))
+        holdings = _HoldingRefresh(
+            tuple(holding for _, _, scope in before.holding_scopes for holding in scope),
+            frozenset(before.existing_holding_account_ids),
+        )
         first_files: dict[str, int] = {}
         effects: list[ManulifeFileEffects] = []
         for index, (file, document) in enumerate(zip(files, selection, strict=True)):

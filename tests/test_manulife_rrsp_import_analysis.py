@@ -335,3 +335,33 @@ def test_exported_manulife_service_keeps_injected_parser_and_opener(manulife_mod
         )
         assert raw["custom_evidence"] == "synthetic"
         assert len(InvestmentHoldingRepository(connection).list_for_account(account)) == 2
+
+
+@pytest.mark.parametrize(
+    ("contributions", "label"),
+    [
+        ("Plus money that went in $50.00", "Plus money that went in"),
+        (
+            "Plus contributions for:\nJan1,2025toJun30,2025 $20.00 $20.00\n"
+            "Jul1,2025toDec31,2025 $30.00 $30.00",
+            "Plus contributions for",
+        ),
+    ],
+)
+def test_contribution_evidence_retains_statement_layout_label(contributions, label):
+    page = f"""Manulife Financial Personal Plan
+Your customer number: 999000111
+January 1, 2025 to December 31, 2025
+Personal Registered Savings Plan (RRSP)
+What happened in your plan this period
+Opening value $100.00
+{contributions}
+Plus savings bonus $0.00
+Value on December 31, 2025 $150.00
+Your plan assets are not locked in.
+"""
+    evidence = parse_rrsp_evidence((page,), "synthetic.pdf")
+    [contribution] = evidence.rows
+    assert contribution.amount_cents == 5000
+    assert contribution.source_balance_cents == 15000
+    assert json.loads(contribution.raw_data)["summary_label"] == label

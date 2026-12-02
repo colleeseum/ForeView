@@ -173,7 +173,7 @@ def parse_rrsp_evidence(page_texts: Iterable[str], filename: str) -> ManulifeRrs
     for amount, label, description, category, transaction_type in (
         (
             money_in,
-            "Plus money that went in",
+            incoming_label,
             "Manulife contributions",
             "Contribution",
             "contribution",

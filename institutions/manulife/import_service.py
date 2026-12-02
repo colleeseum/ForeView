@@ -6,13 +6,28 @@
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass, field
 from typing import Any
 
-from ingestion.pdf_document import PdfOpener, pdf_page_texts
-from ingestion.statement_import import account_digits, already_imported, content_hash
-from ingestion.statement_row_writer import StatementRowWriter
-from institutions.manulife import raw_sources
+from domain.money import from_cents, to_cents
+from ingestion.parsing.import_source import ImportSource
+from ingestion.pdf_document import PdfOpener, pdf_page_texts, read_pdf_page_texts
+from ingestion.statement_import import already_imported
+from ingestion.statement_row_writer import StatementRow, StatementRowWriter
+from institutions.manulife.parser import parse_rrsp_evidence
+from institutions.manulife.raw_sources import (
+    MANULIFE_RRSP_PDF,
+    MANULIFE_RRSP_SNAPSHOT_SOURCE,
+    MANULIFE_TRANSACTION_IDENTITY,
+)
+from institutions.manulife.rrsp_evidence import (
+    ManulifeHolding,
+    ManulifeRrspEvidence,
+    ManulifeStatementDetails,
+    retained_activity_row,
+    validate_manulife_account,
+)
 from repositories.account_repository import AccountRepository
 from repositories.balance_snapshot_repository import BalanceSnapshotRepository
 from repositories.import_batch_repository import ImportBatchRepository
@@ -22,6 +37,12 @@ from services.transactions.transaction_service import TransactionService
 StatementParser = Callable[[Iterable[str], str], dict[str, Any]]
 
 
+@dataclass(frozen=True, slots=True)
+class _LegacyStatement(ManulifeStatementDetails):
+    rows: tuple[StatementRow, ...] = field(repr=False)
+    holdings: tuple[dict[str, Any], ...] = field(repr=False)
+
+
 class ManulifeImportService:
     """Import Manulife statement facts without exposing them to the web layer."""
 
@@ -29,8 +50,8 @@ class ManulifeImportService:
         self,
         connection: sqlite3.Connection,
         *,
-        parser: StatementParser,
-        pdf_opener: PdfOpener,
+        parser: StatementParser | None = None,
+        pdf_opener: PdfOpener | None = None,
         allow_reconciled: bool = False,
     ) -> None:
         self._connection = connection
@@ -45,30 +66,48 @@ class ManulifeImportService:
     def import_rrsp(
         self, account_id: int, filename: str, content: bytes
     ) -> dict[str, int | float | str]:
-        file_hash = content_hash(content)
-        existing = self._batches.get_by_hash(file_hash)
-        parsed = self._parse(content, filename)
-        if existing:
-            if existing.account_id and parsed.get("holdings"):
-                with self._connection:
-                    self._store_holdings(existing.account_id, filename, parsed["holdings"])
-            return already_imported(existing)
-
-        self._validate_account(account_id, parsed["account_number"], filename)
-
-        rows = parsed["rows"]
+        source = ImportSource(filename, content)
+        file_hash = source.content_hash
+        statement = self._parse(source)
         with self._connection:
-            batch_id = self._batches.create(account_id, filename, file_hash, len(rows)).id
-            counts = self._rows.write(
-                batch_id,
-                account_id,
-                rows,
-                source=raw_sources.MANULIFE_RRSP_PDF,
-                # Matched on type rather than description, as these importers always have.
-                identity=("transaction_date", "amount", "transaction_type"),
-            )
-            self._store_statement_snapshots(account_id, filename, parsed)
-            self._store_holdings(account_id, filename, parsed.get("holdings", []))
+            existing = self._batches.get_by_hash_for_write(file_hash)
+            if existing:
+                if existing.account_id and statement.holdings:
+                    self._store_holdings(existing.account_id, filename, statement.holdings)
+                return already_imported(existing)
+
+            account = self._accounts.get(account_id)
+            validate_manulife_account(account, statement, filename)
+            batch_id = self._batches.create(account_id, filename, file_hash, len(statement.rows)).id
+            if isinstance(statement, _LegacyStatement):
+                counts = self._rows.write(
+                    batch_id,
+                    account_id,
+                    statement.rows,
+                    source=MANULIFE_RRSP_PDF,
+                    identity=MANULIFE_TRANSACTION_IDENTITY,
+                )
+            else:
+                counts = self._rows.write_parsed(
+                    batch_id,
+                    account_id,
+                    ((row, retained_activity_row(row)) for row in statement.rows),
+                    source=MANULIFE_RRSP_PDF,
+                    raw_fields={},
+                    identity=MANULIFE_TRANSACTION_IDENTITY,
+                )
+            for day, cents in (
+                (statement.statement_start, statement.opening_value_cents),
+                (statement.statement_end, statement.closing_value_cents),
+            ):
+                self._snapshots.add(
+                    account_id,
+                    day,
+                    from_cents(cents),
+                    source_sheet=MANULIFE_RRSP_SNAPSHOT_SOURCE,
+                    source_address=filename,
+                )
+            self._store_holdings(account_id, filename, statement.holdings)
             self._batches.update_row_count(batch_id, counts.imported)
             TransactionService(self._connection).recalculate_balances(account_id)
         return {
@@ -77,50 +116,55 @@ class ManulifeImportService:
             "duplicates": counts.duplicates,
             "status": "imported",
             "document_type": "manulife_rrsp",
-            "closing_value": float(parsed["closing_value"]),
+            "closing_value": float(from_cents(statement.closing_value_cents)),
         }
 
-    def _parse(self, content: bytes, filename: str) -> dict[str, Any]:
-        return self._parser(pdf_page_texts(self._pdf_opener, content), filename)
-
-    def _validate_account(self, account_id: int, parsed_number: object, filename: str) -> None:
-        account = self._accounts.get(account_id)
-        if account is None:
-            raise ValueError("Account not found")
-        if account_digits(account.account_number) != account_digits(parsed_number):
-            raise ValueError(f"{filename} belongs to a different account")
-
-    def _store_statement_snapshots(
-        self, account_id: int, filename: str, parsed: dict[str, Any]
-    ) -> None:
-        self._snapshots.add(
-            account_id,
-            parsed["statement_start"],
-            float(parsed["opening_value"]),
-            source_sheet="Manulife RRSP PDF",
-            source_address=filename,
+    def _parse(self, source: ImportSource) -> ManulifeRrspEvidence | _LegacyStatement:
+        pages = (
+            read_pdf_page_texts(source.content)
+            if self._pdf_opener is None
+            else pdf_page_texts(self._pdf_opener, source.content)
         )
-        self._snapshots.add(
-            account_id,
-            parsed["statement_end"],
-            float(parsed["closing_value"]),
-            source_sheet="Manulife RRSP PDF",
-            source_address=filename,
+        if self._parser is None:
+            return parse_rrsp_evidence(pages, source.filename)
+        parsed = self._parser(pages, source.filename)
+        return _LegacyStatement(
+            account_number=parsed["account_number"],
+            statement_start=parsed["statement_start"],
+            statement_end=parsed["statement_end"],
+            opening_value_cents=to_cents(parsed["opening_value"]),
+            closing_value_cents=to_cents(parsed["closing_value"]),
+            rows=tuple(parsed["rows"]),
+            holdings=tuple(parsed.get("holdings", ())),
         )
 
     def _store_holdings(
-        self, account_id: int, filename: str, holdings: Iterable[dict[str, Any]]
+        self, account_id: int, filename: str, holdings: Sequence[ManulifeHolding | dict[str, Any]]
     ) -> None:
         for holding in holdings:
-            self._holdings.upsert(
-                account_id,
-                holding["valuation_date"],
-                holding["asset_class"],
-                holding["fund_code"],
-                holding["fund_name"],
-                holding["units"],
-                holding["unit_price"],
-                holding["market_value"],
-                holding["allocation_pct"],
-                filename,
-            )
+            if isinstance(holding, ManulifeHolding):
+                self._holdings.upsert(
+                    account_id,
+                    holding.valuation_date,
+                    holding.asset_class,
+                    holding.fund_code,
+                    holding.fund_name,
+                    float(holding.units),
+                    float(holding.unit_price),
+                    from_cents(holding.market_value_cents),
+                    float(holding.allocation_pct),
+                    filename,
+                )
+            else:
+                self._holdings.upsert(
+                    account_id,
+                    holding["valuation_date"],
+                    holding["asset_class"],
+                    holding["fund_code"],
+                    holding["fund_name"],
+                    holding["units"],
+                    holding["unit_price"],
+                    holding["market_value"],
+                    holding["allocation_pct"],
+                    filename,
+                )

@@ -318,6 +318,13 @@ snapshots and owner facts from one SQLite read. It distinguishes the destination
 GIC from the selected ledger the transaction route rebuilds. Child creation and
 owner copying commit with the statement effects.
 
+Manulife RRSP analysis shares statement parsing with direct import. It retains
+cent-exact opening and closing values and distinguishes statement-derived
+activity subtotals from calculated ledger balances. A repeat can upsert holdings
+for the account stored on its batch using the submitted filename. The read
+snapshot covers that account's affected holdings even when a different ledger is
+selected for balance rebuilding by the route.
+
 The detailed provider contract and extension procedure are maintained in
 `institutions/README.md`.
 

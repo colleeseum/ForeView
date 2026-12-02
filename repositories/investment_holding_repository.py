@@ -4,9 +4,11 @@
 from __future__ import annotations
 
 import sqlite3
+from decimal import Decimal
 
 from domain.investment_holding import InvestmentHolding
-from domain.money import from_cents, to_cents
+from domain.investment_holding_evidence import InvestmentHoldingEvidence
+from domain.money import MoneyInput, from_cents, to_cents
 
 
 class InvestmentHoldingRepository:
@@ -24,7 +26,7 @@ class InvestmentHoldingRepository:
         fund_name: str,
         units: float,
         unit_price: float,
-        market_value: float,
+        market_value: MoneyInput,
         allocation_pct: float | None,
         source_filename: str,
     ) -> InvestmentHolding:
@@ -42,7 +44,7 @@ class InvestmentHoldingRepository:
                 fund_name,
                 units,
                 unit_price,
-                market_value,
+                str(market_value) if isinstance(market_value, Decimal) else market_value,
                 to_cents(market_value),
                 allocation_pct,
                 source_filename,
@@ -101,6 +103,32 @@ class InvestmentHoldingRepository:
             (account_id,),
         ).fetchall()
         return [self._from_row(row) for row in rows]
+
+    def evidence_for_scope(
+        self, account_id: int, valuation_date: str, source_filename: str | None = None
+    ) -> tuple[InvestmentHoldingEvidence, ...]:
+        query = self._SELECT + " WHERE account_id = ? AND valuation_date = ?"
+        parameters: tuple[object, ...] = (account_id, valuation_date)
+        if source_filename is not None:
+            query += " AND source_filename = ?"
+            parameters += (source_filename,)
+        rows = self._connection.execute(query + " ORDER BY id", parameters).fetchall()
+        return tuple(
+            InvestmentHoldingEvidence(
+                holding_id,
+                target,
+                day,
+                asset_class,
+                code,
+                name,
+                units,
+                price,
+                cents,
+                allocation,
+                filename,
+            )
+            for holding_id, target, day, asset_class, code, name, units, price, cents, allocation, filename in rows
+        )
 
     def delete_for_account_date(self, account_id: int, valuation_date: str) -> None:
         self._connection.execute(

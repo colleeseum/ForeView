@@ -4,18 +4,44 @@
 """Parser for Manulife Personal Plan RRSP progress and annual statements."""
 
 import io
+import json
 import re
 from collections.abc import Iterable
 from datetime import date, datetime
 
 import pdfplumber
 
+from domain.money import from_cents, to_cents
+from ingestion.parsing.import_source import ImportSource
+from ingestion.parsing.parsed_transaction import ParsedTransaction
+from ingestion.parsing.parser_identity import ParserIdentity
+from ingestion.pdf_document import read_pdf_page_texts
+from institutions.manulife.raw_sources import MANULIFE_RRSP_PDF
+from institutions.manulife.rrsp_evidence import (
+    ManulifeHolding,
+    ManulifeRrspEvidence,
+    ParsedManulifeRrsp,
+    legacy_activity_row,
+)
 
-def _money(value: str) -> float:
-    return float(value.replace(",", ""))
+
+class ManulifeRrspParser:
+    """Read Manulife statement figures without consulting persistent state."""
+
+    identity = ParserIdentity("manulife.rrsp.pdf", "2026.12.02.1")
+
+    def parse(self, source: ImportSource) -> ParsedManulifeRrsp:
+        pages = read_pdf_page_texts(source.content)
+        return ParsedManulifeRrsp(
+            source, self.identity, parse_rrsp_evidence(pages, source.filename)
+        )
 
 
-def _parse_holdings(text: str, statement_end: str) -> list[dict[str, object]]:
+def _cents(value: str) -> int:
+    return to_cents(value.replace(",", ""))
+
+
+def _parse_holdings(text: str, statement_end: str) -> tuple[ManulifeHolding, ...]:
     """Read the holdings table from Manulife annual and semiannual statements."""
     match = re.search(
         r"(?:Details\s*(?:of\s*)?(?:your\s*)?investments)(.*?)(?:Your\s*current\s*investment\s*instructions|Your\s*current\s*investment)",
@@ -23,9 +49,9 @@ def _parse_holdings(text: str, statement_end: str) -> list[dict[str, object]]:
         re.S | re.I,
     )
     if not match:
-        return []
+        return ()
     body = match.group(1)
-    holdings: list[dict[str, object]] = []
+    holdings: list[ManulifeHolding] = []
     row_pattern = re.compile(
         r"(\d{4})\s*(?=ML)(.*?)\s+([\d,]+\.\d{3,5})\s+\$?([\d,]+\.\d{4})\s+\$([\d,]+\.\d{2})\s+(\d+\.\d+)%",
         re.S,
@@ -55,23 +81,22 @@ def _parse_holdings(text: str, statement_end: str) -> list[dict[str, object]]:
                     asset_class = candidate
                     break
         holdings.append(
-            {
-                "valuation_date": statement_end,
-                "asset_class": asset_class,
-                "fund_code": row.group(1),
-                "fund_name": name,
-                "units": float(row.group(3).replace(",", "")),
-                "unit_price": _money(row.group(4)),
-                "market_value": _money(row.group(5)),
-                "allocation_pct": float(row.group(6)),
-            }
+            ManulifeHolding(
+                valuation_date=statement_end,
+                asset_class=asset_class,
+                fund_code=row.group(1),
+                fund_name=name,
+                units=row.group(3).replace(",", ""),
+                unit_price=row.group(4).replace(",", ""),
+                market_value_cents=_cents(row.group(5)),
+                allocation_pct=row.group(6),
+                source_text=row.group(0),
+            )
         )
-    return holdings
+    return tuple(holdings)
 
 
-def parse_rrsp_statement(
-    page_texts: Iterable[str], filename: str = "statement.pdf"
-) -> dict[str, object]:
+def parse_rrsp_evidence(page_texts: Iterable[str], filename: str) -> ManulifeRrspEvidence:
     text = "\n".join(page_texts).replace("\xa0", " ")
     if "Manulife Financial Personal Plan" not in text or not re.search(
         r"Personal\s*Registered\s*Savings\s*Plan\s*\(RRSP\)", text
@@ -110,98 +135,107 @@ def parse_rrsp_statement(
         raise ValueError(f"Could not read the Manulife RRSP period totals in {filename}")
     body = section.group(1)
 
-    def value_after(label: str) -> float | None:
+    def value_after(label: str) -> int | None:
         label_pattern = r"\s*".join(re.escape(part) for part in label.split())
         match = re.search(rf"{label_pattern}\s*\$([\d,]+\.\d{{2}})", body, re.IGNORECASE)
-        return _money(match.group(1)) if match else None
+        return _cents(match.group(1)) if match else None
 
     opening = value_after("Opening value")
     closing_match = re.search(
         r"Value\s*on\s*(?:[A-Za-z]+\s*\d{1,2},\s*\d{4})\s*\$([\d,]+\.\d{2})", body
     )
-    closing = _money(closing_match.group(1)) if closing_match else None
-    money_in = value_after("Plus money that went in")
+    closing = _cents(closing_match.group(1)) if closing_match else None
+    incoming_label = "Plus money that went in"
+    money_in = value_after(incoming_label)
     money_out = value_after("Less money that came out")
     if money_in is None:
+        incoming_label = "Plus contributions for"
         contributions_section = re.search(
             r"Plus\s*contributions\s*for\s*:(.*?)(?:Plus\s*savings\s*bonus)",
             body,
             re.S | re.IGNORECASE,
         )
-        money_in = 0.0
+        money_in = 0
         if contributions_section:
             for line in contributions_section.group(1).splitlines():
                 amounts = re.findall(r"\$([\d,]+\.\d{2})", line)
                 if amounts:
-                    money_in += _money(amounts[-1])
+                    money_in += _cents(amounts[-1])
     if money_out is None:
-        money_out = 0.0
+        money_out = 0
     bonus = value_after("Plus savings bonus")
     growth = value_after("Plus growth in value")
     if opening is None or closing is None:
         raise ValueError(f"Could not read the Manulife RRSP balances in {filename}")
 
-    rows: list[dict[str, object]] = []
+    rows: list[ParsedTransaction] = []
     running = opening
-    if money_in:
-        running += money_in
+    for amount, label, description, category, transaction_type in (
+        (
+            money_in,
+            incoming_label,
+            "Manulife contributions",
+            "Contribution",
+            "contribution",
+        ),
+        (
+            -money_out,
+            "Less money that came out",
+            "Manulife withdrawals",
+            "Withdrawal",
+            "withdrawal",
+        ),
+        (bonus or 0, "Plus savings bonus", "Manulife savings bonus", "Interest", "interest"),
+        (growth or 0, "Plus growth in value", "Manulife investment growth", "Growth", "growth"),
+    ):
+        if not amount:
+            continue
+        running += amount
         rows.append(
-            {
-                "date": end_date,
-                "amount": money_in,
-                "balance": round(running, 2),
-                "description": "Manulife contributions",
-                "category": "Contribution",
-                "transaction_type": "contribution",
-            }
+            ParsedTransaction(
+                row_number=len(rows) + 1,
+                transaction_date=end_date,
+                amount_cents=amount,
+                source_balance_cents=running,
+                description=description,
+                category=category,
+                transaction_type=transaction_type,
+                raw_data=json.dumps(
+                    {
+                        "source": MANULIFE_RRSP_PDF,
+                        "summary_label": label,
+                        "balance": str(from_cents(running)),
+                        "balance_basis": "statement_subtotals",
+                    }
+                ),
+            )
         )
-    if money_out:
-        running -= money_out
-        rows.append(
-            {
-                "date": end_date,
-                "amount": -money_out,
-                "balance": round(running, 2),
-                "description": "Manulife withdrawals",
-                "category": "Withdrawal",
-                "transaction_type": "withdrawal",
-            }
-        )
-    if bonus:
-        running += bonus
-        rows.append(
-            {
-                "date": end_date,
-                "amount": bonus,
-                "balance": round(running, 2),
-                "description": "Manulife savings bonus",
-                "category": "Interest",
-                "transaction_type": "interest",
-            }
-        )
-    if growth:
-        running += growth
-        rows.append(
-            {
-                "date": end_date,
-                "amount": growth,
-                "balance": round(running, 2),
-                "description": "Manulife investment growth",
-                "category": "Growth",
-                "transaction_type": "growth",
-            }
-        )
-    if round(running, 2) != round(closing, 2):
+    if running != closing:
         raise ValueError(f"Manulife period totals do not reconcile in {filename}")
-    holdings = _parse_holdings(text, end_date)
+    return ManulifeRrspEvidence(
+        customer_match.group(1),
+        start_date,
+        end_date,
+        opening,
+        closing,
+        tuple(rows),
+        _parse_holdings(text, end_date),
+    )
+
+
+def parse_rrsp_statement(
+    page_texts: Iterable[str], filename: str = "statement.pdf"
+) -> dict[str, object]:
+    """Expose the original dollar-based parser result for legacy callers."""
+    evidence = parse_rrsp_evidence(page_texts, filename)
     return {
-        "account_number": customer_match.group(1),
-        "statement_start": start_date,
-        "statement_end": end_date,
-        "opening_value": opening,
-        "closing_value": closing,
-        "rows": rows,
-        "holdings": holdings,
+        "account_number": evidence.account_number,
+        "statement_start": evidence.statement_start,
+        "statement_end": evidence.statement_end,
+        "opening_value": float(from_cents(evidence.opening_value_cents)),
+        "closing_value": float(from_cents(evidence.closing_value_cents)),
+        "rows": [legacy_activity_row(row) for row in evidence.rows],
+        "holdings": [holding.legacy_values() for holding in evidence.holdings],
     }
 
 

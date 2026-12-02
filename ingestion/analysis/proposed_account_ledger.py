@@ -41,7 +41,7 @@ class ProposedAccountLedger:
         self.rows = {row.id: row for row in snapshot.ledger}
         self.checkpoints = {checkpoint.id: checkpoint for checkpoint in snapshot.checkpoints}
         self._anchor = snapshot.anchor
-        self._eligible = {row.id: row.raw_data for row in snapshot.balance_rows}
+        self._balance_rows = {row.id: row.raw_data for row in snapshot.balance_rows}
         self._excluded_sources = snapshot.excluded_sources
         self._statement_sources = statement_sources
         self._snapshots = {
@@ -64,11 +64,7 @@ class ProposedAccountLedger:
             row.description,
             row.source_balance_cents,
         )
-        if (
-            not self._excluded_sources
-            or json.loads(row.raw_data).get("source") not in self._excluded_sources
-        ):
-            self._eligible[transaction_id] = row.raw_data
+        self._balance_rows[transaction_id] = row.raw_data
         return transaction_id
 
     def review_checkpoints(self, changed_dates: list[str]) -> tuple[tuple[int, int], ...]:
@@ -148,6 +144,15 @@ class ProposedAccountLedger:
                 self._anchor = BalanceAnchor(canonical, amount_cents)
         return effect
 
+    def set_balance_exclusions(self, sources: tuple[str, ...]) -> None:
+        """Reapply balance-source policy after a proposed account or snapshot change."""
+        self._excluded_sources = sources
+
+    def _balance_row_allowed(self, raw_data: str | None) -> bool:
+        data = json.loads(raw_data) if raw_data else None
+        source = data.get("source") if isinstance(data, dict) else None
+        return source not in self._excluded_sources
+
     def rebuild_balances(self) -> tuple[tuple[int, int], ...]:
         if self._anchor is None:
             return ()
@@ -160,7 +165,8 @@ class ProposedAccountLedger:
                     self.rows[row_id].balance_after_cents,
                     raw_data,
                 )
-                for row_id, raw_data in self._eligible.items()
+                for row_id, raw_data in self._balance_rows.items()
+                if not self._excluded_sources or self._balance_row_allowed(raw_data)
             ),
             key=lambda row: (row.transaction_date, row.id),
             reverse=True,

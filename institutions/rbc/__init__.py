@@ -69,7 +69,7 @@ def provider() -> InstitutionProvider:
         statement_sources=raw_sources.STATEMENT_SOURCES,
         csv_parser=csv_parser.parse_transactions,
         balance_excluded_sources=(raw_sources.RBC_TFSA_PDF,),
-        balance_including_snapshot_sources=("RBC TFSA PDF",),
+        balance_including_snapshot_sources=(raw_sources.RBC_TFSA_SNAPSHOT_SOURCE,),
         transaction_repair=transaction_repair.repair_transactions,
         aliases=("Royal Bank", "Royal Bank of Canada"),
         importers=importers,

@@ -6,7 +6,7 @@
 import io
 import re
 from collections.abc import Iterable
-from datetime import date, datetime
+from datetime import datetime
 
 import pdfplumber
 
@@ -15,10 +15,8 @@ from domain.money import from_cents, to_cents
 from institutions.rbc.gic_history_parser import (
     parse_gic_transaction_history as parse_gic_transaction_history,
 )
-
-
-def _money(value: object) -> float:
-    return float(str(value).replace(",", ""))
+from institutions.rbc.tfsa_evidence import legacy_dollars
+from institutions.rbc.tfsa_parser import parse_tfsa_evidence
 
 
 def parse_deposit_statement_text(text: str, filename: str = "statement.pdf") -> dict[str, object]:
@@ -128,216 +126,34 @@ def parse_deposit_summary(text: str, filename: str) -> DepositStatementSummary:
     )
 
 
-_FRENCH_MONTHS = {
-    "jan": 1,
-    "janvier": 1,
-    "fév": 2,
-    "févr": 2,
-    "février": 2,
-    "mar": 3,
-    "mars": 3,
-    "avr": 4,
-    "avril": 4,
-    "mai": 5,
-    "jun": 6,
-    "juin": 6,
-    "jui": 7,
-    "juil": 7,
-    "juillet": 7,
-    "aoû": 8,
-    "août": 8,
-    "sep": 9,
-    "sept": 9,
-    "septembre": 9,
-    "oct": 10,
-    "octobre": 10,
-    "nov": 11,
-    "novembre": 11,
-    "déc": 12,
-    "dec": 12,
-    "décembre": 12,
-}
-
-
-def _parse_french_compact_date(value: str, default_year: int | None = None) -> str:
-    compact = re.sub(r"\s+", "", value.strip().lower().replace(".", ""))
-    match = re.fullmatch(r"(\d{1,2})([a-zéû]+)(\d{4})?", compact)
-    if not match or match.group(2) not in _FRENCH_MONTHS:
-        raise ValueError(f"Unsupported French date: {value}")
-    year = int(match.group(3) or default_year or 0)
-    if not year:
-        raise ValueError(f"Year is missing from date: {value}")
-    return date(year, _FRENCH_MONTHS[match.group(2)], int(match.group(1))).isoformat()
-
-
-def _french_statement_money(value: str) -> float:
-    return float(value.replace(" ", "").replace(",", "."))
-
-
 def parse_tfsa_statement(
     page_texts: Iterable[str], filename: str = "statement.pdf"
 ) -> dict[str, object]:
-    """Parse RBC French TFSA investment statements and CPG maturity notices."""
-    pages = list(page_texts)
-    text = "\n".join(pages).replace("\xa0", " ")
-    is_french_tfsa = "Compte d'épargne libre d'impôt" in text
-    is_english_maturity_notice = (
-        "GIC Maturity Notice" in text and "Tax-Free Savings Account" in text
-    )
-    if not is_french_tfsa and not is_english_maturity_notice:
-        raise ValueError(f"{filename} does not look like an RBC TFSA investment document")
-    account_match = re.search(r"Numéro de compte\s*:\s*(\d+)", text)
-    if not account_match:
-        account_match = re.search(r"Account Number:\s*(\d+)", text)
-    if not account_match:
-        account_match = re.search(r"Votre n° de compte\s+Votre succursale\s*\n(\d+)", text)
-    if not account_match:
-        raise ValueError(f"Could not read the RBC TFSA account number in {filename}")
-    notice_match = re.search(r"Date de l’avis\s*:\s*(\d{1,2})\s+([^,]+),\s*(\d{4})", text)
-    if not notice_match:
-        notice_match = re.search(r"Date:\s+([A-Z][a-z]+)\s+(\d{1,2}),\s+(\d{4})", text)
-    statement_match = re.search(
-        r"(\d{1,2})\s+janvier\s+(\d{4})\s+au\s+(\d{1,2})\s+décembre\s+(\d{4})", text
-    )
-    result: dict[str, object] = {
-        "account_number": account_match.group(1),
-        "statement_start": None,
-        "statement_end": None,
-        "opening_value": None,
-        "closing_value": None,
-        "savings_closing": None,
-        "savings_events": [],
-        "gics": [],
-        "document_type": "statement" if statement_match else "maturity_notice",
-    }
-    savings_events = result["savings_events"]
-    gics = result["gics"]
-    assert isinstance(savings_events, list)
-    assert isinstance(gics, list)
-    if statement_match:
-        result["statement_start"] = date(
-            int(statement_match.group(2)), 1, int(statement_match.group(1))
-        ).isoformat()
-        result["statement_end"] = date(
-            int(statement_match.group(4)), 12, int(statement_match.group(3))
-        ).isoformat()
-        total_match = re.search(
-            r"Total\s+\$([\d,]+\.\d{2})\s+\$([\d,]+\.\d{2})\s+\$([\d,]+\.\d{2})", text
-        )
-        if total_match:
-            result["opening_value"] = _money(total_match.group(1))
-            result["closing_value"] = _money(total_match.group(2))
-        savings_match = re.search(
-            r"Activité de vos dépôts d'épargne(.*?)(?:Activité de vos CPG|Page\s+\d+\s+de\s+\d+)",
-            text,
-            re.S,
-        )
-        if savings_match:
-            event_pattern = re.compile(
-                r"^(\d{1,2}[a-zéû]+\d{4})\s+(.+?)\s+([\d,]+\.\d{2})\s+([\d,]+\.\d{2})$"
-            )
-            for line in savings_match.group(1).splitlines():
-                match = event_pattern.match(line.strip())
-                if match:
-                    savings_events.append(
-                        {
-                            "date": _parse_french_compact_date(match.group(1)),
-                            "description": {
-                                "Intérêtsréinvesti": "Interest reinvested",
-                                "IntérêtsCPGversésàl'épargne": "GIC interest paid to savings",
-                            }.get(match.group(2).strip(), match.group(2).strip()),
-                            "amount": _money(match.group(3)),
-                            "balance": _money(match.group(4)),
-                        }
-                    )
-            closing_match = re.search(r"Soldedeclôture\s+([\d,]+\.\d{2})", savings_match.group(1))
-            if closing_match:
-                result["savings_closing"] = _money(closing_match.group(1))
-    notice_year = int(notice_match.group(3)) if notice_match else None
-    statement_gic_pattern = re.compile(
-        r"BanqueRoyaleCPG\s+(\d{9})\s+(\d{1,2}[a-zéû]+\d{4})\s+"
-        r"([\d,]+\.\d{2})\s+([\d.]+)\s+([\d,]+\.\d{2})\s+"
-        r"(\d{1,2}[a-zéû]+\d{4})\s+([\d,]+\.\d{2})"
-    )
-    gic_match = statement_gic_pattern.search(text)
-    if gic_match:
-        gics.append(
+    """Expose the existing dollar-based parser result for compatibility."""
+    evidence = parse_tfsa_evidence(page_texts, filename)
+    return {
+        "account_number": evidence.account_number,
+        "statement_start": evidence.statement_start,
+        "statement_end": evidence.statement_end,
+        "opening_value": legacy_dollars(evidence.opening_value_cents),
+        "closing_value": legacy_dollars(evidence.closing_value_cents),
+        "savings_closing": legacy_dollars(evidence.savings_closing_cents),
+        "savings_events": [event.legacy_row() for event in evidence.savings],
+        "gics": [
             {
-                "certificate": gic_match.group(1),
-                "start_date": _parse_french_compact_date(gic_match.group(2)),
-                "principal": _money(gic_match.group(3)),
-                "interest_rate": float(gic_match.group(4)) / 100,
-                "value_at_statement": _money(gic_match.group(5)),
-                "maturity_date": _parse_french_compact_date(gic_match.group(6)),
-                "maturity_value": _money(gic_match.group(7)),
-                "redeemable": bool(re.search(r"Remboursable", text, re.IGNORECASE)),
+                "certificate": gic.certificate,
+                "start_date": gic.start_date,
+                "principal": legacy_dollars(gic.principal_cents),
+                "interest_rate": gic.interest_rate,
+                "value_at_statement": legacy_dollars(gic.value_at_statement_cents),
+                "maturity_date": gic.maturity_date,
+                "maturity_value": legacy_dollars(gic.maturity_value_cents),
+                "redeemable": gic.redeemable,
             }
-        )
-    elif notice_match:
-        certificate_match = re.search(r"Numéro de certificate\s*:\s*(\d+)", text)
-        maturity_match = re.search(r"Date d’échéance\s*:\s*(\d{1,2})\s+([^,]+),", text)
-        investment_match = re.search(
-            r"(\d{1,2})\s+([^,]+),\s*(\d{4})\s+([\d ]+,\d{2})\s*\$\s*"
-            r"([\d.,]+)\s*%\s*([\d ]+,\d{2})\s*\$",
-            text,
-        )
-        if is_english_maturity_notice:
-            certificate_match = re.search(r"Certificate\s*#:\s*(\d+)", text)
-            maturity_match = re.search(
-                r"Maturity Date:\s+([A-Z][a-z]+)\s+(\d{1,2}),\s+(\d{4})", text
-            )
-            investment_match = re.search(
-                r"([A-Z][a-z]+)\s+(\d{1,2}),\s+(\d{4})\s+\$([\d,]+\.\d{2})\s+"
-                r"([\d.]+)%\s+\$([\d,]+\.\d{2})",
-                text,
-            )
-        if certificate_match and maturity_match and investment_match:
-            if is_english_maturity_notice:
-                maturity_date = date(
-                    int(maturity_match.group(3)),
-                    datetime.strptime(maturity_match.group(1), "%B").month,
-                    int(maturity_match.group(2)),
-                ).isoformat()
-                start_date = date(
-                    int(investment_match.group(3)),
-                    datetime.strptime(investment_match.group(1), "%B").month,
-                    int(investment_match.group(2)),
-                ).isoformat()
-                principal = _money(investment_match.group(4))
-                interest_rate = float(investment_match.group(5)) / 100
-                maturity_value = _money(investment_match.group(6))
-            else:
-                assert notice_year is not None
-                maturity_date = date(
-                    notice_year,
-                    _FRENCH_MONTHS[maturity_match.group(2).lower()],
-                    int(maturity_match.group(1)),
-                ).isoformat()
-                start_date = date(
-                    int(investment_match.group(3)),
-                    _FRENCH_MONTHS[investment_match.group(2).lower()],
-                    int(investment_match.group(1)),
-                ).isoformat()
-                principal = _french_statement_money(investment_match.group(4))
-                interest_rate = float(investment_match.group(5).replace(",", ".")) / 100
-                maturity_value = _french_statement_money(investment_match.group(6))
-            gics.append(
-                {
-                    "certificate": certificate_match.group(1),
-                    "start_date": start_date,
-                    "principal": principal,
-                    "interest_rate": interest_rate,
-                    "value_at_statement": None,
-                    "maturity_date": maturity_date,
-                    "maturity_value": maturity_value,
-                    "redeemable": bool(re.search(r"Remboursable", text, re.IGNORECASE)),
-                }
-            )
-    if not gics and result["document_type"] == "maturity_notice":
-        raise ValueError(f"Could not read the RBC TFSA CPG details in {filename}")
-    if result["document_type"] == "statement" and result["closing_value"] is None:
-        raise ValueError(f"Could not read the RBC TFSA statement totals in {filename}")
-    return result
+            for gic in evidence.gics
+        ],
+        "document_type": evidence.document_type,
+    }
 
 
 def is_gic_transaction_history_pdf(content: bytes) -> bool:

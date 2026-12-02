@@ -9,6 +9,7 @@ from typing import Any
 from account_types import account_type_registry
 from domain.account import Account
 from domain.calendar_date import calendar_date_sort_key, canonical_date_or_stored
+from domain.gic_account_snapshot import GicAccountSnapshot
 from domain.gic_terms import GicTerms
 from domain.money import (
     MoneyInput,
@@ -289,11 +290,19 @@ class AccountRepository:
         )
 
     def gic_children(self, parent_account_id: int) -> list[Account]:
-        rows = self._connection.execute(
+        return [self._from_row(row) for row in self._gic_child_rows(parent_account_id)]
+
+    def gic_children_snapshot(self, parent_account_id: int) -> tuple[GicAccountSnapshot, ...]:
+        return tuple(
+            GicAccountSnapshot(self._from_row(row), row[13], row[12])
+            for row in self._gic_child_rows(parent_account_id)
+        )
+
+    def _gic_child_rows(self, parent_account_id: int) -> list[tuple[Any, ...]]:
+        return self._connection.execute(
             f"{self._SELECT} WHERE parent_account_id = ? AND asset_kind = 'gic' ORDER BY id",  # noqa: S608
             (parent_account_id,),
         ).fetchall()
-        return [self._from_row(row) for row in rows]
 
     def find_gic_child(
         self,
@@ -359,7 +368,7 @@ class AccountRepository:
                 parent.id,
                 terms.start_date,
                 terms.maturity_date,
-                terms.maturity_value,
+                optional_storage_decimal(terms.maturity_value),
                 optional_cents(terms.maturity_value),
                 optional_storage_decimal(terms.principal),
                 optional_cents(terms.principal),
@@ -386,7 +395,7 @@ class AccountRepository:
                 terms.interest_rate,
                 terms.start_date,
                 terms.maturity_date,
-                terms.maturity_value,
+                optional_storage_decimal(terms.maturity_value),
                 optional_cents(terms.maturity_value),
                 optional_storage_decimal(terms.principal),
                 optional_cents(terms.principal),

@@ -16,6 +16,6 @@ class GicTerms:
     interest_rate: float | None = None
     start_date: str | None = None
     maturity_date: str | None = None
-    maturity_value: float | None = None
+    maturity_value: MoneyInput | None = None
     principal: MoneyInput | None = None
     redeemable: bool = False

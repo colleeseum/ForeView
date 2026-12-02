@@ -33,6 +33,7 @@ from .deposit_statement_parser import RbcDepositStatementParser
 from .document_inspector import RbcDocumentInspector
 from .gic_history_import_service import RbcGicHistoryImportService
 from .tfsa_import_service import RbcTfsaImportService
+from .tfsa_parser import RbcTfsaParser
 
 __all__ = [
     "import_rbc_gic_transaction_history_pdf",
@@ -105,8 +106,7 @@ def _tfsa_service(
 ) -> RbcTfsaImportService:
     return RbcTfsaImportService(
         connection,
-        parser=parse_rbc_tfsa_statement,
-        pdf_opener=open_pdf,
+        parser=RbcTfsaParser().parse,
         allow_reconciled=allow_reconciled,
     )
 

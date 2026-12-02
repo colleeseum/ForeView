@@ -6,6 +6,7 @@ from __future__ import annotations
 import sqlite3
 
 from domain.fixed_term_deposit import FixedTermDeposit
+from domain.fixed_term_deposit_snapshot import FixedTermDepositSnapshot
 from domain.money import (
     MoneyInput,
     as_decimal,
@@ -158,6 +159,29 @@ class FixedTermDepositRepository:
             (account_id,),
         ).fetchall()
         return [self._from_row(row) for row in rows]
+
+    def evidence_for_account(self, account_id: int) -> tuple[FixedTermDepositSnapshot, ...]:
+        rows = self._connection.execute(
+            """SELECT id, name, principal_cents, interest_rate, start_date, maturity_date,
+                      maturity_value_cents, source_filename, redeemable, renewal_rule
+               FROM fixed_term_deposits WHERE account_id = ? ORDER BY id""",
+            (account_id,),
+        )
+        return tuple(
+            FixedTermDepositSnapshot(
+                deposit_id,
+                name,
+                principal,
+                rate,
+                start,
+                maturity,
+                value,
+                filename,
+                bool(redeemable),
+                renewal,
+            )
+            for deposit_id, name, principal, rate, start, maturity, value, filename, redeemable, renewal in rows
+        )
 
     def list_all(self) -> list[FixedTermDeposit]:
         rows = self._connection.execute(

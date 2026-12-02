@@ -302,6 +302,14 @@ selected-account rebuilds forward to the next file. Exact repeats retain the
 original batch count and only rebuild the selected account. Direct GIC activity
 writes use parsed cents while preserving the legacy raw rows.
 
+RBC TFSA investment statements and maturity notices share immutable parsed
+evidence between direct import and ordered analysis. The read-only analysis uses
+one SQLite snapshot for bank transactions, batch receipts, linked GIC records,
+legacy term deposits, snapshots and owners. It tracks the separate GIC matching
+rules and recalculates the parent ledger with the balance-source policy that
+applies after the proposed statement. It distinguishes printed savings balances
+from the running balances the importer actually stores.
+
 The detailed provider contract and extension procedure are maintained in
 `institutions/README.md`.
 

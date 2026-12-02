@@ -48,8 +48,11 @@ Direct GIC imports serialize child lookup and commit the child, ownership, and
 statement effects together. IMP-01M (#180) adds read-only ordered analysis for
 GIC histories selected together. It proposes activity and reconciliation effects
 for both accounts and retains balance updates and closing snapshot replacements
-across files. Other provider effects, signed confirmation and browser delivery
-remain subsequent work.
+across files. IMP-01N (#182) proposes the full effects of RBC TFSA
+investment statements and maturity notices for a selected account, including
+legacy deposit records, child terms and owner copies, savings checkpoints, and
+snapshot and balance changes. Other provider effects, cross-provider coordination,
+signed confirmation and browser delivery remain subsequent work.
 
 Import matching now bounds lazy duplicate queries to the account ledger's starting
 transaction ID. This prevents mixed printed-balance/missing-balance rows in one

@@ -103,6 +103,7 @@ class TransactionAnalysisRepository:
         registry: InstitutionRegistry,
         *,
         track_snapshots: bool,
+        include_excluded_balance_rows: bool = False,
     ) -> TransactionAccountSnapshot:
         account_id = account.id
         transactions = TransactionRepository(connection)
@@ -117,7 +118,9 @@ class TransactionAnalysisRepository:
                 provider.balance_including_snapshot_sources if provider else (),
             )
             balance_rows = tuple(
-                transactions.rows_for_balance_recalculation(account_id, excluded_sources)
+                transactions.rows_for_balance_recalculation(
+                    account_id, excluded_sources, include_excluded=include_excluded_balance_rows
+                )
             )
         return TransactionAccountSnapshot(
             account=account,

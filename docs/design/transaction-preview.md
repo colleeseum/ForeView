@@ -250,12 +250,32 @@ auto-detection does not include this fallback.
 | RBC GIC history evidence (#176) | Immutable, cent-exact TFSA and RESP history with separate GIC and savings activity and legacy import parity | Shared contracts |
 | RBC GIC accounts and copied ownership (#178) | Resolve existing and proposed GIC and savings accounts and fingerprint copy inputs | RBC GIC history evidence |
 | RBC GIC history ledger effects (#180) | Propose transactions, balance snapshots and reconciliation changes for the ordered destinations | RBC GIC accounts and copied ownership |
-| RBC TFSA investment adapters | Annual statement and maturity notice proposals including child accounts, copied ownership and snapshot semantics | Shared contracts |
-| Achieva adapter | Complete term-deposit, copied-ownership and account-metadata effects and parity | Shared contracts |
-| Manulife adapter | Complete RRSP statement, snapshot and holding-upsert effects, including duplicate-file refresh parity | Shared contracts |
-| Sun Life adapters | Statement/history, snapshot and valuation-date holding-replacement effects and duplicate behavior parity | Shared contracts |
-| Preview/confirmation API | Signed binding, expiry, writer-lock revalidation, atomic apply/receipt and replay protection; split coordination and HTTP delivery if necessary | Migrated adapters |
-| Browser review | Accessible parsed review, explicit approvals, confirmation/status recovery and in-place results | Preview/confirmation API |
+| RBC TFSA investment adapters (#182) | Annual statement and maturity notice proposals including child accounts, copied ownership and snapshot semantics | Shared contracts |
+| Achieva adapter (#183) | Complete term-deposit, copied-ownership and account-metadata effects and parity | Shared contracts |
+| Manulife adapter (#184) | Complete RRSP statement, snapshot and holding-upsert effects, including duplicate-file refresh parity | Shared contracts |
+| Sun Life adapters (#185) | Statement/history, snapshot and valuation-date holding-replacement effects and duplicate behavior parity | Shared contracts |
+| Cross-provider preview (#186) | Resolve accounts and build cumulative proposals across migrated formats | Migrated adapters |
+| Confirmation and receipts (#187) | Signed binding, expiry, writer-lock revalidation, atomic apply and replay protection | Cross-provider preview |
+| HTTP delivery (#188) | Preview, confirmation and receipt endpoints | Confirmation and receipts |
+| Browser review (#189) | Accessible parsed review, explicit approvals, confirmation/status recovery and in-place results | HTTP delivery |
+
+RBC TFSA investment analysis models two GIC writes per parsed certificate. The
+linked account match prefers a certificate in the account number, then the
+stored name or principal and start date. The legacy deposit match uses the
+stored name or principal and both dates. Both searches carry changes from
+earlier selected files. The read snapshot includes the destination ledger and
+checkpoints, batch receipts, GIC accounts and snapshots, legacy deposits, and
+parent owners and referenced people.
+
+| Direct import operation | Proposed effect |
+| --- | --- |
+| Create batch and retain raw savings rows, even for overlapping occurrences | Batch count, source rows and per-occurrence duplicate decisions |
+| Store savings activity and recheck reconciled periods | New transaction references, lock date and checkpoint changes |
+| Set parent balance semantics and upsert the closing snapshot for a statement | Includes-children flag, closing snapshot key and replacement provenance |
+| Upsert the legacy deposit and linked child | Separate target references and terms, including existing names and renewal rule |
+| Copy ownership for a new child and write any child closing observation | Parent owner IDs and shares, observation key, amount, rate and dates |
+| Rebuild selected-account balances | Updated balances under the post-statement source policy |
+| Skip writes for exact repeats and rebuild the selected account in the route | Stored or earlier-file receipt with only selected-account rebuild effects |
 
 Each batch includes its own relevant tests and documentation. #112 stays open until
 all required formats and browser acceptance are complete. Do not close a child on

@@ -15,3 +15,6 @@ class StatementSnapshotEffect:
     source_address: str = field(repr=False)
     replaces_snapshot_id: int | None = None
     replaces_file_index: int | None = None
+    interest_rate: float | None = None
+    lock_date: str | None = None
+    maturity_date: str | None = None

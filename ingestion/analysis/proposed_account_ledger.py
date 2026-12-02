@@ -63,6 +63,7 @@ class ProposedAccountLedger:
             row.amount_cents,
             row.description,
             row.source_balance_cents,
+            row.transaction_type,
         )
         self._balance_rows[transaction_id] = row.raw_data
         return transaction_id

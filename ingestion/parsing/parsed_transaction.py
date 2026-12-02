@@ -12,7 +12,8 @@ class ParsedTransaction:
     """One source occurrence, before duplicate matching or balance rebuilding.
 
     Money is already normalized to cents by the adapter using domain.money.
-    source_balance_cents is printed evidence, never a calculated running balance.
+    source_balance_cents comes from the document, including statement subtotals
+    reconstructed by an adapter. It never comes from a ledger rebuild.
     raw_data preserves the adapter's original evidence representation verbatim.
     """
 

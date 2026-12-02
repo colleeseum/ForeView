@@ -54,8 +54,11 @@ legacy deposit records, child terms and owner copies, savings checkpoints, and
 snapshot and balance changes. IMP-01O (#183) adds ordered Achieva GIC analysis
 for a selected parent or linked child. It proposes child ownership, rate clearing,
 snapshots and checkpoint effects while retaining the selected account's rebuild
-behavior. Manulife and Sun Life effects, cross-provider coordination, signed
-confirmation and browser delivery remain subsequent work.
+behavior. IMP-01P (#184) adds ordered Manulife RRSP preview effects for activity,
+opening and closing snapshots, and fund holdings. It also models exact-file
+repeats that refresh holdings in the original batch account under the submitted
+filename. Sun Life effects, cross-provider coordination, signed confirmation and
+browser delivery remain subsequent work.
 
 Import matching now bounds lazy duplicate queries to the account ledger's starting
 transaction ID. This prevents mixed printed-balance/missing-balance rows in one

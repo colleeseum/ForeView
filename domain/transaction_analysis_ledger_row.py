@@ -13,3 +13,4 @@ class TransactionAnalysisLedgerRow:
     amount_cents: int
     description: str | None = field(repr=False)
     balance_after_cents: int | None
+    transaction_type: str = "unclassified"

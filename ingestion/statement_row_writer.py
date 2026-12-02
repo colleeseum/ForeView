@@ -73,6 +73,7 @@ class StatementRowWriter:
         *,
         source: str,
         raw_fields: Mapping[str, Any],
+        identity: Sequence[str] = DEFAULT_IDENTITY,
     ) -> RowCounts:
         """Use exact parsed money while retaining the legacy raw-row representation."""
         return self._write(
@@ -95,7 +96,7 @@ class StatementRowWriter:
             ),
             source,
             raw_fields,
-            DEFAULT_IDENTITY,
+            identity,
         )
 
     def _write(

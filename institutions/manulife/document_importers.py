@@ -25,8 +25,6 @@ def import_manulife_rrsp_pdf(
 ) -> dict[str, int | float | str]:
     return ManulifeImportService(
         connection,
-        parser=parse_rrsp_statement,
-        pdf_opener=open_pdf,
         allow_reconciled=allow_reconciled,
     ).import_rrsp(account_id, filename, content)
 

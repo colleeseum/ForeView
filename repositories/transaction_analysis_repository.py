@@ -153,10 +153,12 @@ class TransactionAnalysisRepository:
         connection: sqlite3.Connection, account_id: int
     ) -> tuple[TransactionAnalysisLedgerRow, ...]:
         rows = connection.execute(
-            """SELECT id, transaction_date, amount_cents, description, balance_after_cents
+            """SELECT id, transaction_date, amount_cents, description, balance_after_cents,
+                      transaction_type
                FROM transactions WHERE account_id = ? ORDER BY id""",
             (account_id,),
         )
         return tuple(
-            TransactionAnalysisLedgerRow(int(r[0]), str(r[1]), int(r[2]), r[3], r[4]) for r in rows
+            TransactionAnalysisLedgerRow(int(r[0]), str(r[1]), int(r[2]), r[3], r[4], r[5])
+            for r in rows
         )

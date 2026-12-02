@@ -17,6 +17,7 @@ def analyse_occurrences(
     checkpoints: Iterable[ReconciliationCheckpoint],
     *,
     match_calendar_dates: bool = True,
+    match_transaction_type: bool = False,
 ) -> tuple[tuple[TransactionRowAnalysis, ...], str | None]:
     """Match occurrences against the ledger as it stood before the import leg."""
     counts: Counter[tuple[object, ...]] = Counter()
@@ -26,7 +27,7 @@ def analyse_occurrences(
             if match_calendar_dates
             else stored.transaction_date,
             stored.amount_cents,
-            stored.description,
+            stored.transaction_type if match_transaction_type else stored.description,
         )
         counts[base] += 1
         counts[(*base, stored.balance_after_cents)] += 1
@@ -39,7 +40,11 @@ def analyse_occurrences(
     locked_through = lock_date.isoformat() if lock_date is not None else None
     decisions = []
     for row in rows:
-        key: tuple[object, ...] = (row.transaction_date, row.amount_cents, row.description)
+        key: tuple[object, ...] = (
+            row.transaction_date,
+            row.amount_cents,
+            row.transaction_type if match_transaction_type else row.description,
+        )
         if row.source_balance_cents is not None:
             key = (*key, row.source_balance_cents)
         duplicate = counts[key] > 0

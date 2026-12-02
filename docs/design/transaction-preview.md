@@ -287,6 +287,16 @@ retention, duplicate and reconciliation decisions, and any balance rebuild of
 the selected account. Stored and in-selection repeats only rebuild the selected
 ledger and retain the original batch count.
 
+Manulife RRSP analysis fingerprints receipts, the selected ledger and checkpoints,
+and the holdings at the affected account, valuation date, fund and submitted
+filename keys. It applies transaction occurrence matching by transaction type and
+statement-derived balance. A new file proposes raw activity, checkpoint reviews,
+opening and closing snapshots, holding upserts and the selected-account rebuild.
+A repeat preserves the original batch count and can upsert holdings on the
+original batch account. A renamed repeat writes to the new filename key, and
+later files see earlier proposals at the same key. The route rebuild for a repeat
+still targets the selected account.
+
 Each batch includes its own relevant tests and documentation. #112 stays open until
 all required formats and browser acceptance are complete. Do not close a child on
 push or manually close its PR in place of a merge.
